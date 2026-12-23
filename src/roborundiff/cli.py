@@ -1,12 +1,15 @@
 """The command line owns exit codes. The comparison stays independent of CI policy."""
 
 import argparse
+import json
 import sys
 import webbrowser
 from pathlib import Path
 
+from .audit import audit, summary
 from .compare import compare, inspect_run
 from .demo import demo
+from .plan import write_plan
 from .read import read_run
 from .replay import record, replay
 from .report import console, markdown, markdown_error, single_review, write_review
@@ -56,6 +59,19 @@ def _parser():
     check.add_argument("--markdown", action="store_true", help="Print a Markdown job summary")
     check.add_argument("--expect", type=int, help="Require this many episodes or matched pairs")
     check.set_defaults(fail_on=["regression", "new-conflict", "claim-loss"], out=None)
+    plan = commands.add_parser("plan", help="Save expected case IDs without freezing outcomes")
+    plan.add_argument("--out", type=Path, default=Path("roborundiff.toml"))
+    scan = commands.add_parser("audit", help="Flag new evidence gaps and report existing issues")
+    scan.add_argument("--baseline", type=Path, help="Trusted parent output for this same suite")
+    scan.add_argument("--plan", type=Path, help="Reviewed TOML plan")
+    display = scan.add_mutually_exclusive_group()
+    display.add_argument("--markdown", action="store_true")
+    display.add_argument("--json", action="store_true")
+    for cmd in (plan, scan):
+        cmd.add_argument("run", type=Path)
+        cmd.add_argument("--task", help="Task for anonymous LeRobot files")
+        cmd.add_argument("--model", help="RoboTwin model")
+        cmd.add_argument("--meta", type=Path, help="Local RoboTwin metadata")
     save = commands.add_parser("record", help="Save expected evidence for offline replay")
     save.add_argument("run", type=Path)
     save.add_argument("--out", type=Path, help="New snapshot file (default RUN.rrd.json)")
@@ -100,6 +116,24 @@ def main(argv=None):
             if args.open and not webbrowser.open(path.as_uri()):
                 raise ValueError("could not start browser")
             return 0
+        if args.command == "plan":
+            print(write_plan(args.run, args.out, task=args.task, model=args.model, meta=args.meta))
+            return 0
+        if args.command == "audit":
+            result = audit(
+                args.run,
+                plan=args.plan,
+                baseline=args.baseline,
+                task=args.task,
+                model=args.model,
+                meta=args.meta,
+            )
+            print(
+                json.dumps(result, ensure_ascii=False)
+                if args.json
+                else summary(result, args.markdown)
+            )
+            return int(result["status"] == "block")
         if args.command == "record":
             print(record(args.run, args.out, model=args.model, task=args.task, meta=args.meta))
             return 0
@@ -158,7 +192,9 @@ def main(argv=None):
             return 2
         return int(any(s[GATES[gate]] for gate in args.fail_on))
     except (ValueError, OSError, webbrowser.Error) as e:
-        if args.command in ("check", "replay") and args.markdown:
+        if args.command == "audit" and args.json:
+            print(json.dumps({"status": "invalid", "error": str(e)}))
+        if args.command in ("check", "replay", "audit") and args.markdown:
             print(markdown_error(e))
         print(f"roborundiff: {e}", file=sys.stderr)
         return 2

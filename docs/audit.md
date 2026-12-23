@@ -1,0 +1,123 @@
+# Audit robot evaluation evidence on each PR
+
+Use `audit` when the output may change and you need to know **which evidence disappeared**. Use `replay` when every recorded fact in a small fixture should stay the same. Both run locally with Python 3.11+.
+
+## Start with one trusted run
+
+Run your evaluator, review the expected scenario IDs and save them once. You can also write the TOML before evaluation. Keep one plan per suite. Always pass the plan explicitly.
+
+```sh
+roborundiff plan runs/base --out roborundiff.toml
+roborundiff audit runs/current --plan roborundiff.toml --baseline runs/base
+```
+
+`plan` refuses to overwrite a file. It records IDs and explicit `--task` or `--model` selectors. Pass `--meta` again if you need local RoboTwin receipts. A single anonymous LeRobot run needs `--task` unless its sidecar identifies the task. Use the same exporter, selectors and task on both sides.
+
+- **With a case list**, missing or extra IDs block even if both outputs contain the same mistake. Never regenerate the list from the PR output.
+- **With a baseline**, the same rules run on both inputs. Without a case list, the parent supplies the expected IDs. Losing the same case on both sides is invisible in that mode. For partial LeRobot baselines, restored IDs can fill unknown slots within the same task.
+- **Without a baseline**, the audit checks current evidence including all confirmed claim conflicts. It makes no claim about prior outcomes. A plan alone suits variable policy results. Use separate plans for controllers that intentionally cover different tasks.
+
+For a five-second check from a source checkout, run the following command. It uses the same fixture on both sides to illustrate an inherited conflict. In CI, use a trusted parent artifact and freshly generated output.
+
+```sh
+roborundiff audit tests/robot --plan tests/robot.toml --baseline tests/robot
+```
+
+```text
+RoboRunDiff audit · WARN · 4 episodes · 4 paired
+0 blocking · 1 warning · 1 inherited · 0 resolved
+- inherited · conflict · `shake_bottle-randomized-013` · `claim` · `episodes.jsonl:3 (eval-0009 / event 28 / o16)`
+```
+
+## Require evidence
+
+Add only the fields your project promises. In a LeRobot test where the evaluator records a custom `metrics.probe` and only one environment should save a recording, this plan catches a missing metric or an unexpected second directory.
+
+```toml
+version = 1
+task = "counting"
+require = ["metrics.probe"]
+files = ["recordings/env_0/meta/info.json"]
+
+[directories]
+recordings = ["env_0"]
+```
+
+For NPZ trajectories, add a table like this to the plan for that suite.
+
+```toml
+[npz]
+"transitions/baseline" = ["action_chunk", "episode_success"]
+"transitions/world_model" = ["action_chunk", "episode_success"]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `cases` | Exact unique IDs. Copy from `plan` to preserve native identity encoding. |
+| `require` | Dotted paths on normalized episodes or raw episode objects. Use `claim` for an explicit success or failure, `conditions.playbook_sha256` for a recorded hash. Missing, null, blank and empty values fail. Zero and false count as evidence. |
+| `files` | Nonempty regular files. Use this for specific archives that must exist. |
+| `directories` | Exact immediate subdirectory names. Other regular files are ignored. |
+| `npz` | At least one direct `.npz` child per listed folder. Every archive needs each named nonempty `.npy` member. Only ZIP metadata is checked. There is no array deserialization, shape or value validation. |
+
+Paths start at the run directory or the input file's parent. Use relative paths with forward slashes. Symlink components, absolute paths and traversal are rejected for artifact rules. Pass a specific episode file if the directory contains unrelated JSON. For example, run `roborundiff audit runs/current/eval_info.json --plan roborundiff.toml`. The plan needs `version = 1` and at least one check. Unknown keys and empty lists are errors.
+
+## Read the result
+
+| Status | Exit | Interpretation |
+| --- | --- | --- |
+| `pass` | 0 | No current findings under the supplied rules. |
+| `warn` | 0 | Only inherited findings, changed conditions, first-observed conflicts, smoke limits or missing pairing evidence. |
+| `block` | 1 | Case list violation, lost coverage, newly missing required evidence, confirmed conflict, lost explicit claim or success → failure. |
+| `invalid` | 2 | Malformed plan, unreadable run, inconsistent totals, ambiguous IDs or corrupt archive directory. |
+
+`--markdown` shows up to 20 examples with blocking findings first. `--json` returns all `findings` with `code`, `severity`, `case_id` (or affected path or task), `field`, `source` and `inherited`. Counts are per finding. Two changed conditions on one case yield two warnings. `paired` counts shared IDs and is null without a parent. `unpaired` counts current rows lacking a stable identity. A resolved finding does not certify a performance gain.
+
+An explicit success claim against evaluator failure is a conflict. If a paired failed parent had no explicit claim, the conflict is first-observed and advisory. With a baseline, losing an explicit claim blocks even if a termination reason is available. Use `check --integrity` for a different policy on explained losses. Conditions alone are advisory. They cannot establish causation or cancel other findings.
+
+A LeRobot `seed: null` or a validated boolean `successes` list without `per_episode` gives a task-level warning. There is no pairing by position. A required case list still needs identifiable rows. Losing previously identifiable cases blocks. Smoke runs skip outcome regressions. Keep producer tests enabled, since no output audit can detect a crash that left stale files behind.
+
+## pytest and GitHub Actions
+
+Install `python -m pip install 'roborundiff[pytest]'`. After your test generates current output, call the assertion directly. It returns the JSON-compatible result, raises `AssertionError` for blocking or invalid input and emits `UserWarning` for advisories. A pytest configuration that promotes warnings to errors also promotes these advisories.
+
+```python
+from roborundiff import assert_audit
+
+
+def test_robot_evidence():
+    assert_audit("runs/current", baseline="runs/base", plan="roborundiff.toml")
+```
+
+In a read-only job with Python 3.11+ after checkout, restore the parent run from a trusted source. Generate current output in a fresh directory. Keep the plan under review. The Action uses the same exit codes and writes a job summary.
+
+```yaml
+- uses: remote-controlled-man/roborundiff@v0.5.0
+  with:
+    mode: audit
+    run: runs/current
+    baseline: runs/base
+    plan: roborundiff.toml
+```
+
+## What we tested
+
+We replayed 12 selected changes against their direct parents on CPU. The 22 distinct source revisions include two extra tip checks. We ran each project's relevant tests alone and again with the assertion. These are local integrations. No model, robot or full benchmark ran.
+
+| Project | Changes | Evidence held fixed |
+| --- | --- | --- |
+| LeRobot | [a1caad5](https://github.com/huggingface/lerobot/commit/a1caad57c5e2cf0940ae75850519462c338dbda5), [8ec1a47](https://github.com/huggingface/lerobot/commit/8ec1a474da5f3f90a670d9343386995ec9f81264), [c15b815](https://github.com/huggingface/lerobot/commit/c15b8159ecfeade583825498901b61a432f0eb01), [be0caf6](https://github.com/huggingface/lerobot/commit/be0caf614a60ee92cf9bd05f4e843ba910e7da5c), [8912ef5](https://github.com/huggingface/lerobot/commit/8912ef53d00283fb39fcceeeda51c014ad547f6a), [e73a548](https://github.com/huggingface/lerobot/commit/e73a5481ac7ce4f76003420b225ca33ae963f3f4) | [500 public PushT outcomes](workflows.md#replay-pusht) through the real aggregation code, with and without a synthetic metric. |
+| RobotUse | [4985d4b](https://github.com/robotuse-team/RobotUse/commit/4985d4b055587a89534aca862ad97c80882865be), [cb82867](https://github.com/robotuse-team/RobotUse/commit/cb82867b159349a10e1152550a4873b2e32e44dd), [ab740d1](https://github.com/robotuse-team/RobotUse/commit/ab740d1cd6754a1c5c539bb122004c12f85627ea) | Real configuration and episode writer with three fixed finishes and test doubles for the agent and environment. |
+| OpenPI LIBERO reproduction | [2dd8d42](https://github.com/Jinfeng50/openpi-libero-reproduction/commit/2dd8d42dd6ef7b8fe17e025fbb8c3e65d12da1c9), [06bc02e](https://github.com/Jinfeng50/openpi-libero-reproduction/commit/06bc02eba2d68ab4257b5acd3b450533afdc7ef4), [ee13540](https://github.com/Jinfeng50/openpi-libero-reproduction/commit/ee13540b841a17716fd1d9c390cf39501bb28bf9) | Four fixture outcomes per controller through a third-party project's NPZ writer and paired analysis. |
+
+On the nine changes with comparable parents and no unexpected loss of the original required facts, both workflows had **0/9 false blocks**. Two of the 12 changes would fail strict 0.4.0 replay because of existing LeRobot gaps. Parent-aware 0.5.0 audit warned on both. The third incomplete parent gained coverage. Strict replay remains strict. The RobotUse exporter now surfaces a playbook change in all three cases as an advisory. Unrecorded GPU selection remains outside its scope.
+
+| Separate controls | 0.4.0 | 0.5.0 with the stated plan |
+| --- | --- | --- |
+| Both controllers omit the same episode, or both substitute a different seed | A reviewed snapshot caught both. Count alone missed the swap. | An ID-only plan blocked both without freezing outcomes. Omitting the shared episode changed 2/4 vs 2/4 to 2/3 vs 1/3. |
+| One explicit failure becomes unknown or becomes a success claim against failure | Both detected | Both detected |
+| Remove the synthetic metric from 500 episodes | Replay passed | `require` flagged all 500. |
+| Backport the recording test from `e73a548` | Same outcomes before and after | `directories` flagged the extra `env_1` before the fix and passed after it. |
+| Four valid unseeded recording tests | Strict check returned 2 on all four | Audit warned on all four. No pairs invented. |
+| Four retired fields in eight NPZs | Outcome projection passed | An optional requirement flagged 32 missing members. The removal was intentional. Keep retired fields out of the plan. |
+
+These are targeted examples with related revisions. They do not estimate a population false positive rate, precision or recall. No new upstream regression was confirmed. The plans check declared evidence only.

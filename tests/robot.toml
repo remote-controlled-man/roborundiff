@@ -1,0 +1,8 @@
+version = 1
+require = ["claim", "conditions.model"]
+cases = [
+  "lift_pot-randomized-015",
+  "move_can_pot-randomized-013",
+  "shake_bottle-randomized-013",
+  "stack_bowls_three-clean-015",
+]

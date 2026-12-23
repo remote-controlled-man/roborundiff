@@ -15,25 +15,33 @@ from roborundiff.report import markdown_error
 def arguments():
     mode = os.environ["RRD_MODE"]
     paths = [os.environ["RRD_RUN"]]
-    if mode not in ("replay", "check") or not paths[0]:
-        raise ValueError("Provide a run and choose replay or check")
+    if mode not in ("replay", "check", "audit") or not paths[0]:
+        raise ValueError("Provide a run and choose replay, audit or check")
     args = [mode, "--markdown"]
     baseline = os.getenv("RRD_BASELINE")
     integrity = os.getenv("RRD_INTEGRITY") or "false"
     if integrity not in ("true", "false"):
         raise ValueError("integrity must be true or false")
     if baseline:
-        if mode != "check":
-            raise ValueError("baseline requires check mode")
-        paths.insert(0, baseline)
+        if mode == "check":
+            paths.insert(0, baseline)
+        elif mode == "audit":
+            args.append(f"--baseline={baseline}")
+        else:
+            raise ValueError("baseline requires check or audit mode")
     if integrity == "true":
-        if not baseline:
-            raise ValueError("integrity requires a baseline")
+        if not baseline or mode != "check":
+            raise ValueError("integrity requires check with a baseline")
         args.append("--integrity")
-    for key in ("snapshot", "meta", "expect", "task", "model", "baseline-model", "candidate-model"):
+    supported = {
+        "replay": {"snapshot", "meta"},
+        "check": {"meta", "expect", "task", "model", "baseline-model", "candidate-model"},
+        "audit": {"meta", "task", "model", "plan"},
+    }
+    for key in sorted(set.union(*supported.values())):
         value = os.getenv("RRD_" + key.upper().replace("-", "_"))
         if value:
-            if key != "meta" and (key == "snapshot") != (mode == "replay"):
+            if key not in supported[mode]:
                 raise ValueError(f"{key} is not supported in {mode} mode")
             args.append(f"--{key}={value}")
     return [*args, "--", *paths]

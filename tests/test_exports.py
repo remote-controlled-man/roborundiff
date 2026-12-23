@@ -80,6 +80,9 @@ class ExportTest(unittest.TestCase):
                 "orchestrator_status": "completed",
                 "tool_calls": 9,
                 "motion_speed_scale": 1.5,
+                "model": "local",
+                "provider": "cpu",
+                "manipulation": {"playbook": {"version": 0, "sha256": "abc"}},
                 "orchestrator_result": {"status": claim, "verified": False} if claim else None,
             }
             (d / "summary.json").write_text(json.dumps(summary))
@@ -95,6 +98,9 @@ class ExportTest(unittest.TestCase):
         self.assertIn("2/episode/verifier.json", c.source)
         self.assertIsNone(c.model_calls)
         self.assertEqual(c.conditions["motion_speed_scale"], 1.5)
+        self.assertEqual(c.conditions["model"], "local")
+        self.assertEqual(c.conditions["playbook_sha256"], "abc")
+        self.assertEqual(c.conditions["playbook_version"], 0)
         self.assertEqual(c.case_id, 'robotuse/["robolab","arm","BananaInBowlTask",2]')
 
     def test_robotuse_missing_evidence(self):

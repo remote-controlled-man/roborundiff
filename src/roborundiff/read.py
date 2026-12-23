@@ -12,7 +12,7 @@ SNAPSHOT_SUFFIX = ".rrd.json"
 SNAPSHOT_KEYS = {"version", "model", "task", "needs_meta", "cases"}
 
 
-def _json_rows(path, task, model):
+def _json_rows(path, task, model, audit):
     with path.open(encoding="utf-8") as stream:
         if path.suffix == ".jsonl":
             if model:
@@ -33,11 +33,13 @@ def _json_rows(path, task, model):
                 return
             if model:
                 raise ValueError("model filters require RoboTwin Parquet files")
-            if isinstance(data, dict) and ("per_episode" in data or "per_task" in data):
+            if isinstance(data, dict) and (
+                "per_episode" in data or "per_task" in data or (audit and "successes" in data)
+            ):
                 if path.name == "eval_info.json":
-                    yield from lerobot_directory(data, path, task)
+                    yield from lerobot_directory(data, path, task, audit=audit)
                 else:
-                    yield from lerobot(data, path.name, task, {})
+                    yield from lerobot(data, path.name, task, {}, audit=audit)
                 return
             if path.name == "eval_info.json" and any(
                 path.with_name(name).exists() for name in ("metrics.json", "task_descriptions.json")
@@ -145,7 +147,7 @@ def _episode(row, source, metadata):
     )
 
 
-def read_run(path, model=None, *, task=None, meta=None):
+def read_run(path, model=None, *, task=None, meta=None, with_evidence=False):
     path = Path(path)
     if meta is not None:
         meta = Path(meta)
@@ -175,7 +177,7 @@ def read_run(path, model=None, *, task=None, meta=None):
 
             rows = parquet_rows(file, model, meta)
         elif file.suffix in {".json", ".jsonl"}:
-            rows = _json_rows(file, task, model)
+            rows = _json_rows(file, task, model, with_evidence)
         else:
             raise ValueError(f"unsupported file: {file}")
         has_metrics = file == info_file and (directory / "metrics.json").is_file()
@@ -186,6 +188,6 @@ def read_run(path, model=None, *, task=None, meta=None):
                 episode = _episode(row, source, metadata)
                 if has_metrics and episode.conditions.get("smoke") is True:
                     episode = replace(episode, smoke_limit=episode.conditions["max_episode_steps"])
-                yield episode
+                yield (episode, row) if with_evidence else episode
             except (KeyError, ValueError, TypeError) as e:
                 raise ValueError(f"{source}: {e}") from e

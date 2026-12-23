@@ -18,6 +18,11 @@ jobs:
         env:
           EXIT_CODE: ${{ steps.evidence.outputs.exit-code }}
         run: test "$EXIT_CODE" = "0"
+      - uses: ./
+        with:
+          mode: audit
+          baseline: tests/robot
+          plan: tests/robot.toml
   package:
     runs-on: ubuntu-latest
     strategy:

@@ -54,3 +54,12 @@ class ActionTest(unittest.TestCase):
         self.assertIn("Invalid", self.invoke(2, mode="replay", baseline=base.name))
         self.assertIn("Invalid", self.invoke(2, mode="check", expect="--help"))
         self.assertIn("Invalid", self.invoke(2, mode="typo"))
+
+    def test_plan_audit(self):
+        plan = self.root / "plan file.toml"
+        plan.write_text('version=1\ncases=["x::error::"]')
+        options = {"mode": "audit", "baseline": self.run_file.name, "plan": plan.name}
+        self.assertIn("inherited", self.invoke(0, **options))
+        plan.write_text('version=1\ncases=["missing"]')
+        self.assertIn("missing_case", self.invoke(1, **options))
+        self.assertIn("Invalid", self.invoke(2, mode="check", plan=plan.name))
