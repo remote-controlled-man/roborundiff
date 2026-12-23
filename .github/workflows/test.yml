@@ -3,6 +3,18 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: ./
+        id: evidence
+      - run: test "${{ steps.evidence.outputs.exit-code }}" = "0"
   package:
     runs-on: ubuntu-latest
     strategy:
@@ -15,8 +27,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install '.[parquet]'
-      - run: python -m unittest discover -s tests -v
+      - run: python -m pip install '.[parquet,pytest]'
+      - run: python -m pytest -q
       - run: roborundiff demo && roborundiff report
       - name: Exercise the PR summary on an equal-score regression
         shell: bash

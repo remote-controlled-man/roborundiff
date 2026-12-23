@@ -8,6 +8,8 @@ from pathlib import Path
 from .compare import Episode
 from .native import lerobot, lerobot_directory
 
+SNAPSHOT_SUFFIX = ".rrd.json"
+
 
 def _json_rows(path, task):
     with path.open(encoding="utf-8") as stream:
@@ -139,7 +141,11 @@ def read_run(path, model=None, *, task=None, meta=None):
         if not model or not meta.is_dir():
             raise ValueError("--meta requires a local metadata directory and a RoboTwin model")
     files = (
-        sorted(f for f in path.iterdir() if f.suffix in {".json", ".jsonl", ".parquet"})
+        sorted(
+            f
+            for f in path.iterdir()
+            if f.suffix in {".json", ".jsonl", ".parquet"} and not f.name.endswith(SNAPSHOT_SUFFIX)
+        )
         if path.is_dir()
         else [path]
     )

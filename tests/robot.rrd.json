@@ -1,0 +1,72 @@
+{
+  "cases": {
+    "lift_pot-randomized-015": {
+      "claim": "failure",
+      "conditions": {
+        "initial_state": 15,
+        "model": "AGP_Qwen3.6 (SFT)",
+        "seed": 100054
+      },
+      "end_reason": "agent_end",
+      "ended_by": null,
+      "initial_state": 15,
+      "model_calls": null,
+      "receipt": null,
+      "smoke_limit": null,
+      "steps": 386,
+      "success": false
+    },
+    "move_can_pot-randomized-013": {
+      "claim": "failure",
+      "conditions": {
+        "initial_state": 13,
+        "model": "Qwen3.6-35B-A3B",
+        "seed": 100017
+      },
+      "end_reason": "agent_end",
+      "ended_by": null,
+      "initial_state": 13,
+      "model_calls": null,
+      "receipt": null,
+      "smoke_limit": null,
+      "steps": 224,
+      "success": false
+    },
+    "shake_bottle-randomized-013": {
+      "claim": "success",
+      "conditions": {
+        "initial_state": 13,
+        "model": "Qwen3.6-35B-A3B",
+        "seed": 100020
+      },
+      "end_reason": "agent_end",
+      "ended_by": null,
+      "initial_state": 13,
+      "model_calls": null,
+      "receipt": null,
+      "smoke_limit": null,
+      "steps": 24,
+      "success": false
+    },
+    "stack_bowls_three-clean-015": {
+      "claim": "failure",
+      "conditions": {
+        "initial_state": 15,
+        "model": "Qwen3.8-Flash-Next",
+        "seed": 100028
+      },
+      "end_reason": "agent_end",
+      "ended_by": null,
+      "initial_state": 15,
+      "model_calls": null,
+      "receipt": null,
+      "smoke_limit": null,
+      "steps": 126,
+      "success": false
+    }
+  },
+  "model": null,
+  "needs_meta": false,
+  "task": null,
+  "version": 1
+}

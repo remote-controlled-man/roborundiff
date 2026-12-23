@@ -30,3 +30,9 @@ The benchmark ends a task before the agent supplies a verdict. A successful benc
 
 **Smoke evaluation**
 A short run that checks whether the evaluation pipeline works. Its outcomes cannot establish policy performance.
+
+**Replay snapshot**
+The reviewed evidence expected for each case in a saved run. An expected failure can be a useful test case.
+
+**Offline replay**
+Reading the current evaluation output again and checking it against a replay snapshot. It checks recorded evidence without running a policy or simulator.

@@ -1,0 +1,58 @@
+name: RoboRunDiff
+description: Replay a robot evaluation snapshot or check logged outcomes and agent claims offline
+inputs:
+  mode:
+    description: Replay reviewed evidence or check one or two runs (replay or check)
+    default: 'replay'
+  run:
+    description: Current run file or directory
+    default: 'tests/robot'
+  snapshot:
+    description: Replay only. Defaults to RUN.rrd.json
+    default: ''
+  meta:
+    description: Local RoboTwin metadata directory
+    default: ''
+  baseline:
+    description: Check only. Compare this baseline against run
+    default: ''
+  expect:
+    description: Check only. Require this many episodes or pairs
+    default: ''
+  integrity:
+    description: Two-run check only. Allow explained losses of claims
+    default: 'false'
+  task:
+    description: Check only. Task identity for anonymous LeRobot files
+    default: ''
+  model:
+    description: Single-run check only. RoboTwin model
+    default: ''
+  baseline-model:
+    description: Two-run check only. RoboTwin baseline model
+    default: ''
+  candidate-model:
+    description: Two-run check only. RoboTwin candidate model
+    default: ''
+outputs:
+  exit-code:
+    description: '0 passed, 1 finding, 2 invalid or incomplete input'
+    value: ${{ steps.review.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - id: review
+      shell: bash
+      env:
+        RRD_MODE: ${{ inputs.mode }}
+        RRD_RUN: ${{ inputs.run }}
+        RRD_SNAPSHOT: ${{ inputs.snapshot }}
+        RRD_META: ${{ inputs.meta }}
+        RRD_BASELINE: ${{ inputs.baseline }}
+        RRD_EXPECT: ${{ inputs.expect }}
+        RRD_INTEGRITY: ${{ inputs.integrity }}
+        RRD_TASK: ${{ inputs.task }}
+        RRD_MODEL: ${{ inputs.model }}
+        RRD_BASELINE_MODEL: ${{ inputs.baseline-model }}
+        RRD_CANDIDATE_MODEL: ${{ inputs.candidate-model }}
+      run: python -I -B "$GITHUB_ACTION_PATH/action.py"
