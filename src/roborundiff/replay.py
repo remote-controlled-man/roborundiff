@@ -5,7 +5,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .compare import Episode, _index
-from .read import SNAPSHOT_SUFFIX, _canonical, read_run
+from .read import SNAPSHOT_KEYS, SNAPSHOT_SUFFIX, _canonical, read_run
 from .report import _code
 
 FIELDS = set(Episode.__dataclass_fields__) - {"case_id", "source", "notes"}
@@ -23,7 +23,12 @@ def _facts(row):
 
 
 def _path(run, snapshot):
-    return Path(snapshot) if snapshot else Path(str(Path(run)) + SNAPSHOT_SUFFIX)
+    if snapshot is not None:
+        return Path(snapshot)
+    path = Path(run)
+    if path.name in ("", ".."):
+        path = path.resolve()
+    return path.with_name(path.name + SNAPSHOT_SUFFIX)
 
 
 def record(run, snapshot=None, *, model=None, task=None, meta=None):
@@ -61,7 +66,7 @@ def _load(path, meta):
     data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
     if (
         not isinstance(data, dict)
-        or set(data) != {"version", "model", "task", "needs_meta", "cases"}
+        or data.keys() != SNAPSHOT_KEYS
         or type(data["version"]) is not int
         or data["version"] != 1
         or not isinstance(data["cases"], dict)

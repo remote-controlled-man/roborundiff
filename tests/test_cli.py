@@ -287,6 +287,22 @@ class CommandTest(unittest.TestCase):
         snap.write_text(json.dumps(saved).replace('"version": 1', '"version": 2, "version": 1'))
         self.assertEqual(self.invoke("replay", path).returncode, 2)
 
+    def test_directory_cannot_hide_episodes_behind_a_snapshot_suffix(self):
+        (self.root / "a.jsonl").write_text('{"case_id":"a","success":true}\n')
+        extra = self.root / "old.rrd.json"
+        extra.write_text('[{"case_id":"b","success":false,"claim":"success"}]')
+        self.assertEqual(self.invoke("check", self.root).returncode, 1)
+        extra.write_text("broken")
+        self.assertEqual(self.invoke("check", self.root).returncode, 2)
+
+    def test_record_current_directory_creates_a_collectable_sibling(self):
+        folder = self.root / "run"
+        folder.mkdir()
+        (folder / "a.jsonl").write_text('{"case_id":"a","success":true}\n')
+        subprocess.run([sys.executable, "-m", "roborundiff", "record", "."], cwd=folder, check=True)
+        self.assertTrue((self.root / "run.rrd.json").is_file())
+        self.assertEqual(self.invoke("replay", folder).returncode, 0)
+
     def test_missing_claim_is_a_check_finding_and_optional_diff_gate(self):
         a, b = self.root / "a.json", self.root / "b.json"
         a.write_text('[{"case_id":"tower","success":false,"claim":"success"}]')

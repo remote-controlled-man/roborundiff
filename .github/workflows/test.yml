@@ -14,10 +14,14 @@ jobs:
           python-version: "3.12"
       - uses: ./
         id: evidence
-      - run: test "${{ steps.evidence.outputs.exit-code }}" = "0"
+      - name: Verify the composite output
+        env:
+          EXIT_CODE: ${{ steps.evidence.outputs.exit-code }}
+        run: test "$EXIT_CODE" = "0"
   package:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.11", "3.12", "3.14"]
     steps:

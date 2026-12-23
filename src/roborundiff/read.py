@@ -9,11 +9,14 @@ from .compare import Episode
 from .native import lerobot, lerobot_directory
 
 SNAPSHOT_SUFFIX = ".rrd.json"
+SNAPSHOT_KEYS = {"version", "model", "task", "needs_meta", "cases"}
 
 
-def _json_rows(path, task):
+def _json_rows(path, task, model):
     with path.open(encoding="utf-8") as stream:
         if path.suffix == ".jsonl":
+            if model:
+                raise ValueError("model filters require RoboTwin Parquet files")
             for n, line in enumerate(stream, 1):
                 if line.strip():
                     try:
@@ -22,6 +25,14 @@ def _json_rows(path, task):
                         raise ValueError(f"{path.name}:{n}: {e.msg}") from e
         else:
             data = json.load(stream)
+            if (
+                path.name.endswith(SNAPSHOT_SUFFIX)
+                and isinstance(data, dict)
+                and data.keys() == SNAPSHOT_KEYS
+            ):
+                return
+            if model:
+                raise ValueError("model filters require RoboTwin Parquet files")
             if isinstance(data, dict) and ("per_episode" in data or "per_task" in data):
                 if path.name == "eval_info.json":
                     yield from lerobot_directory(data, path, task)
@@ -141,11 +152,7 @@ def read_run(path, model=None, *, task=None, meta=None):
         if not model or not meta.is_dir():
             raise ValueError("--meta requires a local metadata directory and a RoboTwin model")
     files = (
-        sorted(
-            f
-            for f in path.iterdir()
-            if f.suffix in {".json", ".jsonl", ".parquet"} and not f.name.endswith(SNAPSHOT_SUFFIX)
-        )
+        sorted(f for f in path.iterdir() if f.suffix in {".json", ".jsonl", ".parquet"})
         if path.is_dir()
         else [path]
     )
@@ -167,10 +174,8 @@ def read_run(path, model=None, *, task=None, meta=None):
             from .parquet import parquet_rows
 
             rows = parquet_rows(file, model, meta)
-        elif model:
-            raise ValueError("model filters require RoboTwin Parquet files")
         elif file.suffix in {".json", ".jsonl"}:
-            rows = _json_rows(file, task)
+            rows = _json_rows(file, task, model)
         else:
             raise ValueError(f"unsupported file: {file}")
         has_metrics = file == info_file and (directory / "metrics.json").is_file()
