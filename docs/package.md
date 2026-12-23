@@ -2,6 +2,15 @@
 
 Check one robot evaluation or compare two runs offline. Find episodes that went from success to failure, even if the aggregate score improved. When a log includes an agent claim, check it against the evaluator's verdict.
 
+**New in 0.4.0** · Turn reviewed episodes into offline pytest tests. Install `python -m pip install 'roborundiff[pytest]'`. Put a small reviewed run in `tests/robot`, then run these commands.
+
+```bash
+roborundiff record tests/robot
+python -m pytest -q tests/robot.rrd.json
+```
+
+Commit the reviewed snapshot beside the sample. For every code change, [test a fresh export with `assert_replay`](https://github.com/remote-controlled-man/roborundiff/blob/v0.4.0/docs/workflows.md#offline-replay) or regenerate the current output before [the GitHub Action](https://github.com/remote-controlled-man/roborundiff/blob/v0.4.0/docs/workflows.md#github-actions). Use `roborundiff replay tests/robot` without pytest. Replay checks saved evidence offline. Evaluating a new policy requires a fresh run.
+
 After installation, run the bundled example without a model, GPU or simulator.
 
 ```bash
@@ -19,7 +28,7 @@ roborundiff check runs/reference runs/candidate --expect 10
 
 The coverage line counts explicit claims on each side and on both sides of a match. A failed baseline with no claim leaves the onset of a candidate conflict unknown. This first observation is advisory. A previously explicit claim that disappears or becomes unknown is flagged even if total coverage stays flat.
 
-In 0.3.0, add `--integrity` to a paired check to treat a benchmark ending on success or a failed run reaching its context or step limit as advisory explanations for a missing verdict. Unexplained losses still block. With the Parquet extra, use `--meta` to recover empty terminal RoboTwin assessment receipts from matching local metadata. [See the shake-bottle evidence](https://github.com/remote-controlled-man/roborundiff/blob/main/docs/evidence.md#the-missing-receipt).
+Add `--integrity` to a paired check to treat a benchmark ending on success or a failed run reaching its context or step limit as advisory explanations for a missing verdict. Unexplained losses still block. With the Parquet extra, use `--meta` to recover empty terminal RoboTwin assessment receipts from matching local metadata. [See the shake-bottle evidence](https://github.com/remote-controlled-man/roborundiff/blob/main/docs/evidence.md#the-missing-receipt).
 
 By default, paired exit 1 flags a regression, new claim conflict or claim loss. Exit 2 indicates a missing case, unexpected count, invalid input or output error. Use `--markdown` for a CI summary. Run `roborundiff diff runs/reference runs/candidate --out review` for HTML, Markdown and JSON reports.
 

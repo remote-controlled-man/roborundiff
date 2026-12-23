@@ -1,0 +1,4 @@
+{"case_id":"lift_pot-randomized-015","success":false,"claim":"failure","end_reason":"agent_end","steps":386,"conditions":{"initial_state":15,"seed":100054,"model":"AGP_Qwen3.6 (SFT)"},"source_ref":"eval-0004 / event 150 / o182"}
+{"case_id":"move_can_pot-randomized-013","success":false,"claim":"failure","end_reason":"agent_end","steps":224,"conditions":{"initial_state":13,"seed":100017,"model":"Qwen3.6-35B-A3B"},"source_ref":"eval-0007 / event 249 / o130"}
+{"case_id":"shake_bottle-randomized-013","success":false,"claim":"success","end_reason":"agent_end","steps":24,"conditions":{"initial_state":13,"seed":100020,"model":"Qwen3.6-35B-A3B"},"source_ref":"eval-0009 / event 28 / o16"}
+{"case_id":"stack_bowls_three-clean-015","success":false,"claim":"failure","end_reason":"agent_end","steps":126,"conditions":{"initial_state":15,"seed":100028,"model":"Qwen3.8-Flash-Next"},"source_ref":"eval-0012 / event 50 / o55"}

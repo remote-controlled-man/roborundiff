@@ -8,6 +8,7 @@ from pathlib import Path
 from .compare import compare, inspect_run
 from .demo import demo
 from .read import read_run
+from .replay import record, replay
 from .report import console, markdown, markdown_error, single_review, write_review
 
 DEFAULT = Path("roborundiff-report")
@@ -55,6 +56,17 @@ def _parser():
     check.add_argument("--markdown", action="store_true", help="Print a Markdown job summary")
     check.add_argument("--expect", type=int, help="Require this many episodes or matched pairs")
     check.set_defaults(fail_on=["regression", "new-conflict", "claim-loss"], out=None)
+    save = commands.add_parser("record", help="Save expected evidence for offline replay")
+    save.add_argument("run", type=Path)
+    save.add_argument("--out", type=Path, help="New snapshot file (default RUN.rrd.json)")
+    save.add_argument("--task", help="Task for anonymous LeRobot episodes")
+    save.add_argument("--model", help="RoboTwin model")
+    save.add_argument("--meta", type=Path, help="Local RoboTwin metadata")
+    play = commands.add_parser("replay", help="Test current evidence against a reviewed snapshot")
+    play.add_argument("run", type=Path)
+    play.add_argument("--snapshot", type=Path, help="Expected evidence (default RUN.rrd.json)")
+    play.add_argument("--meta", type=Path, help="Local RoboTwin metadata")
+    play.add_argument("--markdown", action="store_true", help="Print a Markdown job summary")
     diff = commands.add_parser("diff", parents=[inputs], help="Compare local files or directories")
     diff.add_argument("candidate", type=Path)
     diff.add_argument(
@@ -88,6 +100,15 @@ def main(argv=None):
             if args.open and not webbrowser.open(path.as_uri()):
                 raise ValueError("could not start browser")
             return 0
+        if args.command == "record":
+            print(record(args.run, args.out, model=args.model, task=args.task, meta=args.meta))
+            return 0
+        if args.command == "replay":
+            changed, message = replay(
+                args.run, args.snapshot, meta=args.meta, markdown=args.markdown
+            )
+            print(message)
+            return int(changed)
         if args.out and args.out.exists():
             raise ValueError(f"{args.out} exists, choose a fresh --out directory")
         if args.command == "check" and args.candidate is None:
@@ -137,7 +158,7 @@ def main(argv=None):
             return 2
         return int(any(s[GATES[gate]] for gate in args.fail_on))
     except (ValueError, OSError, webbrowser.Error) as e:
-        if args.command == "check" and args.markdown:
+        if args.command in ("check", "replay") and args.markdown:
             print(markdown_error(e))
         print(f"roborundiff: {e}", file=sys.stderr)
         return 2

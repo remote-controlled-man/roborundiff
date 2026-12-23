@@ -237,6 +237,72 @@ class CommandTest(unittest.TestCase):
         self.assertNotIn("LeRobot smoke", check.stdout)
         self.assertEqual(self.invoke("check", p, p).returncode, 0)
 
+    def test_record_replay_known_failure_and_changed_claim(self):
+        path = self.root / "robot"
+        path.mkdir()
+        data = path / "episodes.jsonl"
+        data.write_text('{"case_id":"shake","success":false,"claim":"success"}\n')
+        snap = self.root / "robot.rrd.json"
+        saved = self.invoke("record", path)
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        self.assertNotIn(str(self.root), snap.read_text())
+        self.assertEqual(self.invoke("replay", path).returncode, 0)
+        data.write_text('{"case_id":"shake","success":false}\n')
+        self.assertEqual(self.invoke("record", path).returncode, 2)
+        result = self.invoke("replay", path, "--markdown")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        for text in ("shake", "episodes.jsonl:1", "claim", "success → missing"):
+            self.assertIn(text, result.stdout)
+
+    def test_replay_validates_snapshot_and_complete_identity(self):
+        path = self.root / "run.jsonl"
+        path.write_text('{"case_id":"a","success":true,"conditions":{"id":true}}\n')
+        snap = self.root / "run.jsonl.rrd.json"
+        self.assertEqual(self.invoke("record", path).returncode, 0)
+        self.assertEqual(self.invoke("check", self.root).returncode, 0)
+        saved = json.loads(snap.read_text())
+        path.write_text('{"case_id":"a","success":true,"conditions":{"id":1}}\n')
+        self.assertEqual(self.invoke("replay", path).returncode, 1)
+        path.write_text('{"case_id":"b","success":true}\n')
+        mismatch = self.invoke("replay", path)
+        self.assertEqual(mismatch.returncode, 2)
+        self.assertIn("missing 'a'", mismatch.stderr)
+        self.assertIn("unexpected 'b'", mismatch.stderr)
+        path.write_text('{"case_id":"a","success":true}\n')
+        for bad in [
+            [],
+            {},
+            {**saved, "version": True},
+            {**saved, "cases": {"a": {}}},
+            {**saved, "needs_meta": True},
+            {**saved, "model": []},
+        ]:
+            snap.write_text(json.dumps(bad))
+            result = self.invoke("replay", path, "--markdown")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertIn("snapshot", result.stdout)
+        snap.write_text(json.dumps(saved).replace('"success": true', '"success": 1'))
+        self.assertEqual(self.invoke("replay", path).returncode, 2)
+        snap.write_text(json.dumps(saved).replace('"version": 1', '"version": 2, "version": 1'))
+        self.assertEqual(self.invoke("replay", path).returncode, 2)
+
+    def test_directory_cannot_hide_episodes_behind_a_snapshot_suffix(self):
+        (self.root / "a.jsonl").write_text('{"case_id":"a","success":true}\n')
+        extra = self.root / "old.rrd.json"
+        extra.write_text('[{"case_id":"b","success":false,"claim":"success"}]')
+        self.assertEqual(self.invoke("check", self.root).returncode, 1)
+        extra.write_text("broken")
+        self.assertEqual(self.invoke("check", self.root).returncode, 2)
+
+    def test_record_current_directory_creates_a_collectable_sibling(self):
+        folder = self.root / "run"
+        folder.mkdir()
+        (folder / "a.jsonl").write_text('{"case_id":"a","success":true}\n')
+        subprocess.run([sys.executable, "-m", "roborundiff", "record", "."], cwd=folder, check=True)
+        self.assertTrue((self.root / "run.rrd.json").is_file())
+        self.assertEqual(self.invoke("replay", folder).returncode, 0)
+
     def test_missing_claim_is_a_check_finding_and_optional_diff_gate(self):
         a, b = self.root / "a.json", self.root / "b.json"
         a.write_text('[{"case_id":"tower","success":false,"claim":"success"}]')

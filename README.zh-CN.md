@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/mark.svg" width="38" height="38" align="absmiddle" alt=""> RoboRunDiff</h1>
 
 <p align="center"><strong>机器人 Agent 回归测试</strong><br>
-离线检查一次评测里哪些任务失败却自报成功，或对比两次运行，找出退步的场景。</p>
+用 pytest 和 GitHub Actions 检测自评丢失，离线回放机器人评测日志，或对比两次策略运行。</p>
 
 <p align="center">
   <a href="https://github.com/remote-controlled-man/roborundiff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/remote-controlled-man/roborundiff?color=0d7668&amp;label=release"></a>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="docs/workflows.md">接入指南</a> · <a href="docs/formats.md">格式</a> · <a href="docs/evidence.md">案例</a>
+  <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="#用-pytest-和-github-actions-回放">pytest 与 CI</a> · <a href="docs/workflows.md">接入指南</a> · <a href="docs/formats.md">格式</a> · <a href="docs/evidence.md">案例</a>
 </p>
 
 [![LeRobot PushT 的 500 对评测记录中，Diffusion Policy 相对 VQ-BeT 新增 124 次成功，丢掉 88 个原本能完成的场景，另 288 对结果不变。](docs/pusht.svg)](docs/workflows.md#replay-pusht)
@@ -43,6 +43,36 @@ roborundiff report --open
 ![离线报告列出两个摆鞋任务。右侧分别展示裁判结果、Agent 自评、结束原因和原始证据位置。](docs/review.png)
 
 远程运行时，把 `roborundiff-report/` 复制到本地，再打开 `index.html`。再次演示时，用 `--out` 指定新目录。
+
+## 用 pytest 和 GitHub Actions 回放
+
+**改完导出代码，之前发现的失败还能复现吗？** 在 [PR #1](https://github.com/remote-controlled-man/roborundiff/pull/1) 中，我们从[四条 RoboTwin 公开样本](tests/robot/README.md)里删掉了一条已确认的成功自评。评测分数仍是 0/4，[pytest 和 Action 都报错](https://github.com/remote-controlled-man/roborundiff/actions/runs/51380043012)，指向 `shake_bottle-randomized-013` 的事件 28。[只恢复这一处](https://github.com/remote-controlled-man/roborundiff/actions/runs/51380245831)，同一份快照就通过了。
+
+在**空目录**用 Python 3.11+ 和 Bash 或 Zsh 试试这个精简样本。
+
+```bash
+python -m pip install 'roborundiff[pytest]'
+mkdir -p tests/robot
+printf '%s\n' '{"case_id":"shake/13","success":false,"claim":"success"}' > tests/robot/episodes.jsonl
+roborundiff record tests/robot
+python -m pytest -q tests/robot.rrd.json
+```
+
+删掉 JSONL 中的 `,"claim":"success"`，再运行 `python -m pytest -q`，就能看到 **`claim` · `success → missing`**。恢复后测试通过。不用 pytest 也可以执行 `roborundiff replay tests/robot`。运行 `roborundiff check tests/robot` 仍会报告原有的自评冲突。
+
+在自己的项目里，人工复核一次样本和 `tests/robot.rrd.json`，一起提交。在有 `contents: read` 权限的 PR 任务中加上以下步骤。
+
+```yaml
+- uses: actions/checkout@v7
+  with:
+    persist-credentials: false
+- uses: actions/setup-python@v7
+  with:
+    python-version: '3.12'
+- uses: remote-controlled-man/roborundiff@v0.4.0
+```
+
+离线回放会重新读取已有产物。要测到**刚改的导出逻辑**，请[在测试中生成临时文件并调用 `assert_replay`](docs/workflows.md#offline-replay)，或在 Action 前生成当前产物。要判断新策略的实际表现，先运行评测，再[对比两次结果](#接入自己的评测)。
 
 ## 接入自己的评测
 
@@ -99,7 +129,7 @@ No recorded conditions. Verify the evaluation settings separately.
 
 任务退步也返回 **1**。没有阻断项时返回 **0**。输入无效、配对不完整、数量不符或读写错误优先返回 **2**。
 
-### 0.3.0 如何处理证据缺失？
+### 自评为什么会消失？
 
 [RoboTwin 有 38 个场景缺少原有自评](docs/evidence.md#where-did-the-claims-go)。其中 29 次由基准在成功时结束，7 次耗尽上下文，2 次耗尽步数。默认检查仍会阻断这 38 条。使用 `roborundiff check runs/baseline runs/candidate --integrity` 可将这类情况降为提醒。任务退步、新增冲突、原因不明的自评丢失仍会阻断。[查看规则](docs/workflows.md#claim-coverage)
 
@@ -128,11 +158,11 @@ roborundiff report review --open
 
 ## 参与开发
 
-从仓库源码目录安装可选的 Parquet 依赖并运行测试。
+从仓库源码目录安装 Parquet 和 pytest 扩展并运行测试。
 
 ```bash
-python -m pip install -e '.[parquet]'
-python -m unittest discover -s tests -v
+python -m pip install -e '.[parquet,pytest]'
+python -m pytest -q
 ```
 
 新增读取器请参考[场景配对与证据约定](docs/architecture.md)，提供场景 ID 冲突、证据缺失的测试和一组复核过的实际对比。请勿提交原始日志和私有报告。

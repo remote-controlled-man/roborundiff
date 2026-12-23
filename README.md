@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/mark.svg" width="38" height="38" align="absmiddle" alt=""> RoboRunDiff</h1>
 
 <p align="center"><strong>Regression testing for robot agents</strong><br>
-Check one robot evaluation for false success claims or compare two runs for regressions. Works offline.</p>
+Catch lost agent claims in pytest and GitHub Actions. Replay robot evaluation logs offline or compare two policy runs.</p>
 
 <p align="center">
   <a href="https://github.com/remote-controlled-man/roborundiff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/remote-controlled-man/roborundiff?color=0d7668&amp;label=release"></a>
@@ -10,7 +10,7 @@ Check one robot evaluation for false success claims or compare two runs for regr
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> · <a href="docs/workflows.md">Guides</a> · <a href="docs/formats.md">Formats</a> · <a href="docs/evidence.md">Cases</a> · <a href="README.zh-CN.md">中文</a>
+  <a href="#quick-start">Quick start</a> · <a href="#replay-in-pytest-and-github-actions">pytest &amp; CI</a> · <a href="docs/workflows.md">Guides</a> · <a href="docs/formats.md">Formats</a> · <a href="docs/evidence.md">Cases</a> · <a href="README.zh-CN.md">中文</a>
 </p>
 
 [![500 LeRobot PushT episodes. Diffusion Policy gained 124 cases and lost 88 compared with VQ-BeT. The other 288 outcomes were unchanged.](docs/pusht.svg)](docs/workflows.md#replay-pusht)
@@ -43,6 +43,36 @@ Select `place_shoe-randomized-016` in the report to compare [events 142 and 136]
 ![Offline RoboRunDiff report with two failed shoe tasks. The evidence pane separates the evaluator verdict, agent claim, end reason and source event.](docs/review.png)
 
 On a remote machine, copy `roborundiff-report/` and open `index.html` locally. For another demo, choose a fresh directory with `--out`.
+
+## Replay in pytest and GitHub Actions
+
+**Can your exporter still report a known failure correctly?** In [PR #1](https://github.com/remote-controlled-man/roborundiff/pull/1), we removed one confirmed success claim from [four public RoboTwin examples](tests/robot/README.md). The evaluator still scored 0/4. Both [pytest and the Action failed](https://github.com/remote-controlled-man/roborundiff/actions/runs/51380043012) on `shake_bottle-randomized-013`, event 28. [Restoring that one field](https://github.com/remote-controlled-man/roborundiff/actions/runs/51380245831) passed the same snapshot.
+
+Try a shortened case in **an empty directory** with Python 3.11+ and Bash or Zsh.
+
+```bash
+python -m pip install 'roborundiff[pytest]'
+mkdir -p tests/robot
+printf '%s\n' '{"case_id":"shake/13","success":false,"claim":"success"}' > tests/robot/episodes.jsonl
+roborundiff record tests/robot
+python -m pytest -q tests/robot.rrd.json
+```
+
+Delete `,"claim":"success"` from the JSONL row and run `python -m pytest -q` again. Look for **`claim` · `success → missing`**. Restore the field and the test passes. `roborundiff replay tests/robot` runs the same comparison without pytest. `roborundiff check tests/robot` still flags the known conflict.
+
+In your project, review and commit the sample and `tests/robot.rrd.json` once. Add these steps to a PR job with `contents: read`.
+
+```yaml
+- uses: actions/checkout@v7
+  with:
+    persist-credentials: false
+- uses: actions/setup-python@v7
+  with:
+    python-version: '3.12'
+- uses: remote-controlled-man/roborundiff@v0.4.0
+```
+
+Replay rereads saved data offline. To test **your code change**, [export to a temporary file and call `assert_replay`](docs/workflows.md#offline-replay), or generate the current run before the Action. To assess a new policy, evaluate it first and [compare runs](#check-your-own-runs).
 
 ## Check your own runs
 
@@ -99,7 +129,7 @@ The cup improved. The drawer regressed and the agent still claimed success. Both
 
 A task regression also returns **1**. With no blocking findings, `check` returns **0**. Invalid input, incomplete pairing, an unexpected count or an I/O error take precedence and return **2**.
 
-### What changed in 0.3.0?
+### Why did a claim disappear?
 
 [38 RoboTwin cases lost a verdict](docs/evidence.md#where-did-the-claims-go). In 29 the benchmark stopped on success. Seven hit the context cap and two ran out of steps. The default check still flags all 38. Use `roborundiff check runs/baseline runs/candidate --integrity` to keep these endings visible as advisories. Regressions, new conflicts and unexplained losses still block. [Policy details](docs/workflows.md#claim-coverage)
 
@@ -128,11 +158,11 @@ Each demo reconstructs two selected pairs. [Recheck all three comparisons](docs/
 
 ## Contributing
 
-From a source checkout, install the optional Parquet reader and run the tests.
+From a source checkout, install the Parquet and pytest extras and run the tests.
 
 ```bash
-python -m pip install -e '.[parquet]'
-python -m unittest discover -s tests -v
+python -m pip install -e '.[parquet,pytest]'
+python -m pytest -q
 ```
 
 Adding a reader? Follow the [identity and evidence contract](docs/architecture.md). Include a collision test, missing evidence and a verified comparison. Keep raw logs and private reports out of Git.
