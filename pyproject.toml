@@ -1,0 +1,30 @@
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[project]
+name = "roborundiff"
+version = "0.1.0"
+description = "Offline regression testing for robot agents. Compare two evaluation runs, catch false success claims and find regressions hidden by unchanged success rates."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["robotics", "robot-agents", "regression-testing", "robotwin", "libero", "embodied-ai"]
+
+[project.urls]
+Repository = "https://github.com/remote-controlled-man/roborundiff"
+Documentation = "https://github.com/remote-controlled-man/roborundiff/blob/main/docs/formats.md"
+Issues = "https://github.com/remote-controlled-man/roborundiff/issues"
+
+[project.optional-dependencies]
+parquet = ["duckdb>=2.0.1,<3"]
+
+[project.scripts]
+roborundiff = "roborundiff.cli:main"
+
+[tool.ruff]
+line-length = 100
+
+[tool.uv.build-backend]
+source-include = ["docs/**", "tests/*.py", "README.zh-CN.md"]

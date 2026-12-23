@@ -1,0 +1,43 @@
+# Input formats and identity
+
+Use trusted local UTF-8 files. A path can be a file or a directory of immediate `.json`, `.jsonl` and `.parquet` files. Keep unrelated files with those extensions elsewhere. JSON files contain an array of objects. JSONL files contain one object per nonblank line. The optional Parquet reader uses local files without glob characters.
+
+## Portable episode format
+
+```json
+{
+  "case_id": "shelf/blue/seed-19",
+  "success": false,
+  "claim": "success",
+  "end_reason": "agent_end",
+  "steps": 73,
+  "model_calls": 12,
+  "conditions": {"seed": 19, "step_limit": 200, "lighting": "dim"}
+}
+```
+
+Only `case_id` (nonblank string) and `success` (boolean) are mandatory. In Parquet use the equivalent native columns. Optional fields accept null. Claim values are `success`, `failure` and `unknown`. Steps and model calls are nonnegative integers. End reasons are strings. Conditions are a flat map with string keys and finite numeric, boolean or string values. Extra columns are ignored.
+
+Choose an ID that stays the same when the intended intervention changes. Include every independent scenario dimension such as task, seed, initial state, perturbation and replicate. Distinguish policies if several policies share the same file. An episode UUID that changes on every attempt cannot serve as a common ID. The tool never pairs by row number.
+
+Use the independent task result for `success`. Use an explicit agent verdict for `claim`. Leave it absent if it was never recorded. A successful tool call alone cannot establish either outcome.
+
+## Native inputs
+
+| Format | Match key | Conditions checked |
+| --- | --- | --- |
+| LIBERO Imitation Study JSON | policy path, suite, task_id, init_state, seed | env_mode, reseeded |
+| Inkling-MuJoCo JSONL | suite, task_id, trial | instruction, checkpoint when supplied by the run directory |
+| Agent-as-Policy RoboTwin evaluation Parquet | episode, task, task_config, init_index, seed | step_limit, protocol, instruction, task_note, context_cap, image_cap |
+
+Native keys are prefixed JSON tuples preserving integer and string types. An explicit `case_id` on a JSON row selects the portable reader. LIBERO policy paths are treated as identity, so use portable IDs to compare different checkpoint paths deliberately. Seed equality cannot verify simulator determinism.
+
+For Inkling directories, pair `episodes.jsonl` with `summary.json` containing `checkpoint`. Supplying the JSONL file alone omits that check. The documented fixture-history cases on Long tasks 3, 8 and 9 and Spatial task 4 receive a caution. Model samples per request and model-call frequency may change independently.
+
+For RoboTwin, supply both model selectors against directories containing only evaluation shards. The reader projects the evaluator score, end reason, conditions and last trace event. For a direct `assess` event it checks the accepted response against the requested outcome and observation ID. It can identify a known truncated nested failure prefix in the published split, marked at the source. Other missing or unverified receipts stay unknown. It does not execute trace code, infer claims from prose, or scan earlier attempts for superseded claims. Code versions, coordinate conventions and reasoning settings require independent review.
+
+## Reading an evidence locator
+
+`episodes.jsonl:17` uses a one-based physical line number. `run.json[4]` and portable Parquet positions use a zero-based row index. RoboTwin points to the shard, published episode ID, trace step and observation when available. A trace event number is different from a simulator action count.
+
+`report.json` retains normalized metadata, including supplied conditions and task text. Keep reports local until reviewed for sensitive data. The Markdown table lists up to ten flagged pairs. Use the offline HTML search or JSON file for all pairs.

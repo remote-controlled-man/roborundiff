@@ -1,0 +1,94 @@
+# How RoboRunDiff compares robot evaluations
+
+The first release targets a developer with two completed evaluations and a review decision. They need the location of the original record and the limits of the comparison. A change in outcome alone cannot identify a cause.
+
+This decision merits a written contract because case identity crosses several readers, reports can outlive the producing version, and changing a key silently changes past results.
+
+## Requirements and scale
+
+| ID | Requirement | Acceptance evidence |
+| --- | --- | --- |
+| R1 | Read local structured episodes with a unique identity and a binary evaluator outcome. | JSON, JSONL, Parquet, malformed rows and the three [pinned projects](evidence.md) |
+| R2 | Pair by identity, account for missing cases and reject ambiguous matches. | Shuffled rows, duplicates, disjoint runs and partial coverage tests |
+| R3 | Separate task outcomes, final claims, conditions and a per-episode model-call limit. | Equal outcomes with changed claims, 115 matching configurations and a budget reversal |
+| R4 | Give reviewers a local HTML view, a bounded PR summary and complete structured evidence. | Wheel install, offline demos, hostile strings, report discovery and CI exit tests |
+| R5 | Keep CI policy explicit. Avoid silent replacement of earlier reviews. | Opt-in gates, coverage precedence and fresh output directory tests |
+
+A local invocation reads two runs sequentially. The reference workload is 300 + 900 + 2,000 pairs across three separate comparisons. The 27 source files total about 191 MB on disk. RoboTwin accounts for about 188 MB and the two selectors each scan those shards. These are fixtures for sizing, not an input limit or a latency guarantee.
+
+The default readers retain one index per side. For N input rows and M matched keys, indexing is expected O(N), sorting is O(M log M) plus sorting unmatched IDs, and memory grows with normalized records, report text and the largest decoded shard. Parquet projection avoids frames and videos. Each HTML report embeds all paired rows, although only 30 are listed per page. With one local operator there is no hosted service bill. Retaining two copies of the evidence in HTML and JSON dominates report storage. There is no background process, database or telemetry.
+
+## Contract before implementation
+
+`roborundiff diff BASELINE CANDIDATE --out NEW_DIR` is the supported automation interface. A directory means its immediate supported files, sorted by filename. A prepared directory holds one run or one RoboTwin split. The [input contract](formats.md) defines the keys, optional evidence and source locations. A caller controls the direction. Different model labels are not evidence of chronological order.
+
+The report producer writes UTF-8 files to a temporary sibling directory, then renames that directory into place. A single writer owns each destination. Existing destinations are rejected. A partial-coverage report is deliberately retained and the process exits 2. No common keys, malformed input, or ambiguous identity fail before writing. Conditions can affect interpretation without making identity ambiguous. They do not silently remove pairs or suppress CI gates.
+
+### JSON contract v1
+
+- `schema_version` is the integer 1. `labels` contains baseline then candidate. `demo` is present for curated examples.
+- `only_baseline` and `only_candidate` are sorted ID lists. Each member of the intersection appears once in `pairs`. No imputation. If both runs omit the same case, only an external expected-case manifest could detect that gap.
+- A pair includes `case_id`, both normalized episodes with `source`, `flags` and `different_fields`. A source is a local locator. The caller retains the raw data, program version and configuration needed to reproduce an experiment.
+- `summary` contains paired counts and per-side successes, explicit claims, conflicts and successes in the matching-condition subset. `same_conditions` counts nonempty equal condition maps without known pairing cautions. `unknown_conditions` counts pairs where both maps are empty. A key or type difference is reported. Absent metadata cannot establish equivalence.
+- For a call limit L, `budget` counts successful episodes with recorded calls ≤ L in the full intersection. `same_budget` uses the matching-condition subset. L is inclusive. Missing counts on any paired row invalidate this calculation.
+- Additional fields may appear within v1. Readers should ignore unfamiliar fields and reject unknown schema versions. A change to identity, outcome meaning or denominators requires a new version and fresh comparisons from raw runs. There is no automatic historical rewrite.
+
+### Semantics reviewers can check
+
+| Flag | Rule |
+| --- | --- |
+| `gain`, `regression` | Failure → success or success → failure |
+| `new_conflict` | Candidate explicitly claims success on evaluator failure, with no such recorded conflict on the baseline |
+| `persistent_conflict`, `baseline_conflict` | Both sides conflict, or only the baseline conflicts |
+| `conditions`, `caution` | Recorded fields differ, or the reader knows of a pairing limitation |
+| `end_change` | Recorded end reasons differ, including a missing value on one side |
+| `over_budget` | Candidate succeeded and exceeded the selected call limit |
+
+A baseline without a claim can still precede a new **recorded** conflict. A disappearing conflict can reflect missing evidence. Counts measure recorded events. They cannot establish general self-assessment accuracy. Every gate evaluates all paired rows. Exit 2 takes priority over exit 1.
+
+## Modules and data flow
+
+```text
+local files  ── read.py / parquet.py ──┐
+                                       ├─ Episode ── compare.py ── review
+selected facts ───────────── demo.py ──┘                            │
+                                           cli.py ◀── summary ─────┤
+                                              │                     ▼
+                                         exit status            report.py
+                                                               /    |    \
+                                                           HTML    JSON   Markdown
+```
+
+- **Read** owns data-specific identity and schema validation. A new format must produce the same episode interface and evidence locators. Show a collision test and one real pair before adding a new adapter.
+- **Compare** indexes, matches, flags and counts without I/O. There is one source of truth for finding semantics. The browser filters and displays results locally.
+- **Report** orders findings for review and renders one shared result. Only the template is executable. JSON is embedded with less-than characters escaped. The browser uses text nodes for data. Markdown neutralizes table delimiters, inline HTML and backticks in user strings.
+- **CLI** owns arguments, policy and exit codes. Internal Python functions are not versioned extension points.
+
+### Alternatives and decision
+
+| Option | Best fit | Trade-off here |
+| --- | --- | --- |
+| Per-project notebooks | New experimental metrics and ad hoc exploration | Each project would have to maintain its own pairing, artifact and exit rules |
+| DuckDB for the entire comparison | Large out-of-core joins or analysts exploring many dimensions | Required installation for every demo and separate handling of nested tool receipts |
+| In-memory Python with optional DuckDB reads | Small teams comparing local files in CI | Peak memory and browser payload grow with corpus size |
+
+Use the third option for R1–R5. Standard-library JSON support keeps the default wheel small. [DuckDB's Python interface](https://duckdb.org/docs/current/clients/python/overview) is isolated in Parquet reads. Package data ships through [uv_build](https://docs.astral.sh/uv/concepts/build-backend/). If real runs exceed process memory, measure peak memory by shard before moving the index join to disk. If browser interaction slows first, split the evidence into paged files while keeping the summary contract stable.
+
+## Risks and non-goals
+
+| How the design could fail | Early signal | Response |
+| --- | --- | --- |
+| A key change merges unrelated scenarios | Duplicate IDs, sudden coverage drops, changed fixture counts | Refuse duplicates, keep one-sided keys, version changes and pin independent reference counts |
+| Missing claims appear to improve reliability | Explicit-claim coverage drops as conflict counts fall | Preserve unknowns and check claim counts alongside outcome totals |
+| A configuration change is mistaken for a policy gain | Full and matching-condition subsets move in different directions | Show both denominators, raw fields and cautions, review rerun selection manually |
+| A report leaks private details | Filenames, prompts or task notes appear in the evidence | Run locally on trusted files, inspect and redact before sharing, keep generated outputs out of Git |
+
+No model inference, simulator replay, autonomous robot control, root-cause assignment, statistical significance tests or automatic PR writes. Untrusted native database files and arbitrary remote URLs are outside the supported input model.
+
+## Rollout and recovery
+
+Start with demos, then the snapshot check, then one project in advisory mode. Enable a CI gate only when the owner agrees on identity, claim coverage and scope. For a release check, any single mismatch against the pinned expected counts in one complete run stops promotion. Disable gating, revert to the last verified wheel and rerun to a new directory. Existing reports are immutable evidence. Once an external consumer stores a new schema, keep its original reader or explicitly migrate that consumer. No source data is mutated.
+
+## Open questions
+
+Will maintainers use the comparison during a second real review? Do their logs expose a stable identity and an independent verdict? Measure onboarding from the first raw file to the first useful case, including mapping work. There is no adoption or five-minute onboarding claim yet.

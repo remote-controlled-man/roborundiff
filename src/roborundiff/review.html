@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>RoboRunDiff · Robot evaluation</title>
+<style>
+:root{color-scheme:light;--ink:#162e35;--muted:#51686e;--line:#d6e1df;--paper:#fff;--sea:#076c61;--red:#a73527;--redbg:#ffede7;--aqua:#e1f5ef;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f3f6f5;font:15px/1.5 system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main,nav{width:min(1216px,93%);margin:auto}
+header{background:#102e34;color:white}
+nav,.flex,.heading,.switch{display:flex;align-items:center;gap:12px}
+nav{min-height:65px;flex-wrap:wrap;padding:12px 0}
+strong.brand{font-size:19px;letter-spacing:-.6px}
+header span{font-size:13px;color:#c6dedb;border-left:1px solid #638084;padding-left:15px}
+.links{margin-left:auto;display:flex;gap:18px}
+a{color:#daf8ef;text-decoration:none;font:13px var(--mono)}
+a:hover{text-decoration:underline}
+main{padding:34px 0}
+h1,h2,p{margin:0}
+h1{font-size:clamp(27px,3.2vw,42px);line-height:1.15;letter-spacing:-.04em;margin:11px 0 12px}
+h2{font-size:18px;letter-spacing:-.02em}
+.small,.label{font-size:13px;color:var(--muted)}
+.label{font:600 11px/1.45 var(--mono);text-transform:uppercase;letter-spacing:.085em}
+#scope{color:var(--sea)}
+#sub{color:var(--muted);max-width:910px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:24px 0}
+.box,.metric{background:white;border:1px solid var(--line);border-radius:12px;min-width:0}
+.metric{padding:16px 19px}
+.number{font-size:29px;line-height:1.35;font-weight:650;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.metric .label{margin-bottom:5px}
+.metric.alert{background:#fff4ef;border-color:#f0cabb}
+.alert .number,.alert .label{color:var(--red)}
+#notes{margin:-10px 0 22px;line-height:1.7}
+#notes:empty{display:none}
+#notes p, #notes details{padding:4px 12px;border-left:3px solid #b47b24;background:#fff7e6;overflow-wrap:anywhere}
+.work{display:grid;grid-template-columns:minmax(310px, .8fr) minmax(0,1.4fr);gap:16px;align-items:start}
+.box{overflow:hidden}
+.heading{justify-content:space-between;padding:17px 19px 12px}
+.controls{display:flex;gap:8px;padding:0 16px 15px}
+input,select,button{font:inherit;color:inherit;background:white;border:1px solid #c4d5d3;border-radius:7px;min-width:0;padding:9px;font-size:13px}
+input{flex:1;min-width:65px}select{max-width:54%}
+button,select,summary{cursor:pointer}button:hover{background:#f3f9f7}
+button:disabled{cursor:default;opacity:.4}
+:focus-visible{outline:3px solid #148b7c;outline-offset:-3px}
+#rows{max-height:520px;overflow:auto}
+.case{display:block;padding:16px 19px;text-align:left;border:0;width:100%;border-radius:0;border-top:1px solid var(--line)}
+.case[aria-pressed=true]{background:#e7f6f2;box-shadow:inset 4px 0 var(--sea)}
+.id{font:600 13px/1.5 var(--mono);overflow-wrap:anywhere}
+.tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+.tag{font-size:12px;padding:2px 8px;background:#edf2f4;border-radius:5px;color:#41565c;font-weight:550}
+.bad{background:var(--redbg);color:var(--red)}
+.good{background:var(--aqua);color:var(--sea)}
+#pages{border-top:1px solid var(--line);padding:9px 14px;justify-content:space-between}
+#pages button{padding:4px 9px}
+#detail{padding-bottom:13px}
+#detail>.id{margin:0 19px 14px;font-size:15px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:left;font-size:14px}
+th,td{padding:10px 12px;border-top:1px solid #e3eae9;vertical-align:top;overflow-wrap:anywhere}
+th{font-weight:550}th:first-child{width:24%;padding-left:19px;color:var(--muted)}
+thead th{background:#f6f9f8}
+td{font-variant-numeric:tabular-nums}
+.source td{font:12px/1.55 var(--mono);color:var(--muted)}
+#detail p, #detail details{margin:12px 19px 4px;font-size:13px}
+summary{font-weight:550}
+pre{font:12px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+#detail .callout{background:#fff4ef;color:#883325;padding:12px 14px;border-radius:7px}
+footer{font-size:12px;color:var(--muted);margin-top:20px;line-height:1.7}
+@media(max-width:820px){.work{grid-template-columns:1fr}.grid{grid-template-columns:1fr 1fr}.metric{padding:12px}#rows{max-height:210px}.number{font-size:24px}header span{display:none}main{padding:22px 0}.links{gap:8px}.brand+a,a{font-size:11px}th,td{padding:9px 6px}th:first-child{width:26%;padding-left:9px}}
+</style>
+</head>
+<body>
+<header><nav>
+<svg width="29" height="29" viewBox="0 0 32 32" fill="none" stroke="#7fe3c6" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 26h21M8 25l5-11 10-5M20 9l5 8m-4 1 4-2 4 2"/><circle cx="13" cy="14" r="3.7" fill="#102e34"/><circle cx="23" cy="8" r="3.5" fill="#102e34"/></svg>
+<strong class="brand">RoboRunDiff</strong><span>Robot evaluation</span>
+<div class="links"><a href="report.md" download>Markdown ↓</a><a href="report.json" download>JSON ↓</a></div>
+</nav></header>
+<main>
+<div class="label" id="scope"></div>
+<h1 id="title"></h1><p id="sub"></p>
+<div id="metrics" class="grid"></div>
+<div id="notes" class="small"></div>
+<div class="work">
+<section class="box">
+<div class="heading"><h2>Episodes</h2><span id="count" class="small" aria-live="polite"></span></div>
+<div class="controls"><input id="search" type="search" aria-label="Find a case" placeholder="Find case or source"><select id="filter" aria-label="Filter findings"><option value="">All findings</option></select></div>
+<div id="rows"></div>
+<div id="pages" class="switch"><button id="prev">← Previous</button><span id="page" class="small"></span><button id="next">Next →</button></div>
+</section>
+<section class="box" id="detail" aria-live="polite"></section>
+</div>
+<footer>Only recorded conditions are compared. Missing claims are unknown. A tool acknowledgement records what the agent said. The evaluator determines success.</footer>
+</main>
+<script id="data" type="application/json">/*PAYLOAD*/</script>
+<script>
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("data").textContent),s=data.summary;
+function add(parent,tag,text,cls=""){
+ const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el;
+}
+const arrow=(a,b)=>a+" → "+b;
+$("scope").textContent=(data.demo?"Selected examples":"Local comparison")+"   /   "+s.matched.toLocaleString()+" paired episodes";
+$("title").textContent=s.budget?"Success within "+s.budget.limit+" calls":
+ s.new_conflicts?s.new_conflicts+(s.new_conflicts===1?" failed task reported as a success":" failed tasks reported as successes"):
+ s.regressions?s.regressions+" "+(s.regressions===1?"regression":"regressions")+" across paired runs":"Paired evaluation results";
+$("sub").textContent=s.budget?"A success counts toward this limit only if the recorded run finished within the call budget.":
+ s.new_conflicts?"These cases show a new disagreement between the candidate’s final claim and the evaluator.":
+ s.regressions?"A regression is a baseline success that failed in the candidate run. Inspect the conditions before assigning a cause.":
+ "Compare the evaluator’s decision against the final agent claim, one case at a time.";
+function metric(label,value,hint,alert=false){
+ const box=add($("metrics"),"section","","metric"+(alert?" alert":""));
+ add(box,"div",label,"label");add(box,"div",value,"number");add(box,"div",hint,"small");
+}
+metric("Task successes",arrow(s.baseline_success,s.candidate_success),"Baseline → Candidate");
+metric("Outcome changes",s.gains+s.regressions,s.gains+" gains · "+s.regressions+" losses");
+if(s.baseline_claims+s.candidate_claims)metric("Claim conflicts",arrow(s.baseline_conflicts,s.candidate_conflicts),s.new_conflicts+" new in candidate",s.new_conflicts>0);
+else metric("Agent claims","—","No explicit verdicts");
+if(s.budget)metric("Within budget",arrow(s.budget.baseline,s.budget.candidate),"≤ "+s.budget.limit+" calls per case",s.budget.candidate<s.budget.baseline);
+else metric("Review conditions",s.matched-s.same_conditions,"Different, missing or flagged");
+if(s.unknown_conditions)add($("notes"),"p","No recorded conditions for "+s.unknown_conditions+" pair(s).");
+if (s.matched!==s.same_conditions&&s.matched!==s.unknown_conditions) add($("notes"),"p","Recorded conditions agree without cautions on "+s.same_conditions+" pairs. Successes in this subset: "+arrow(s.baseline_same_success,s.candidate_same_success)+". Selection can affect these numbers.");
+if (s.budget&&s.same_conditions&&s.matched!==s.same_conditions)add($("notes"),"p","Within the limit on that subset: "+arrow(s.same_budget.baseline,s.same_budget.candidate)+".");
+for (const side of ["baseline","candidate"]){
+ const missing=data["only_"+side];
+ if(missing.length){
+ const d=add($("notes"),"details","");add(d,"summary",missing.length+" only in "+side+" · excluded");add(d,"pre",missing.join("\n"));}
+}
+const names={new_conflict:"New claim conflict",baseline_conflict:"Baseline conflict",persistent_conflict:"Persistent conflict",regression:"Regression",gain:"Gain",over_budget:"Over budget",conditions:"Conditions differ",caution:"Pairing caution",end_change:"End reason changed"};
+function badge(parent,key){
+ add(parent,"span",names[key]||"No flagged change","tag "+(["new_conflict","regression","persistent_conflict","over_budget"].includes(key)?"bad":key==="gain"?"good":""));
+}
+for (const [k,label] of Object.entries(names)){
+ const n=data.pairs.filter(p=>p.flags.includes(k)).length;
+ if(n)add($("filter"),"option",label+" ("+n+")").value=k;
+}
+function select(p,button){
+ for(const item of $("rows").children)item.setAttribute("aria-pressed",String(item===button));
+ const box=$("detail");box.replaceChildren();
+ if(!p){add(box,"p","No matching episodes. Clear the search or change the filter.");return;}
+ const heading=add(box,"div","","heading");add(heading,"h2","Evidence");badge(heading,p.flags[0]);
+ add(box,"div",p.case_id,"id");
+ const table=add(box,"table","");
+ const head=add(add(table,"thead",""),"tr","");
+ for(const h of ["Run",...data.labels])add(head,"th",h);
+ const body=add(table,"tbody","");
+ const runs=[p.baseline,p.candidate];
+ function row(name,fn,cls=""){
+ const tr=add(body,"tr","",cls);add(tr,"th",name);
+ for(const r of runs){const td=add(tr,"td","");fn(td,r);}
+ }
+ row("Evaluator",(c,r)=>add(c,"span",r.success?"Success":"Failed","tag "+(r.success?"good":"bad")));
+ if(runs.some(r=>r.claim))row("Agent claim",(c,r)=>add(c,"span",r.claim||"—","tag "+(r.claim==="success"&&!r.success?"bad":"")));
+ for(const [label,k] of [["End reason","end_reason"],["Steps","steps"],["Model calls","model_calls"]]){
+ if(runs.some(r=>r[k]!=null))row(label,(c,r)=>c.textContent=r[k]??"—");
+ }
+ for(const k of p.different_fields)row(k,(c,r)=>c.textContent=Object.hasOwn(r.conditions,k)?String(r.conditions[k]):"—");
+ row("Source",(c,r)=>c.textContent=r.source,"source");
+ if(p.flags.includes("new_conflict"))add(box,"p","Review the final claim before using it to trigger the next action. The candidate’s evaluator recorded a failure.","callout");
+ if(p.flags.includes("over_budget"))add(box,"p","The candidate finished successfully after the selected call limit.","callout");
+ for(const note of new Set(runs.flatMap(r=>r.notes)))add(box,"p",note,"callout");
+ if(runs.some(r=>Object.keys(r.conditions).length)){
+ const d=add(box,"details","");add(d,"summary","Recorded conditions");
+ runs.forEach((r,i)=>add(d,"pre",data.labels[i]+"\n"+JSON.stringify(r.conditions,null,2)));
+ }
+}
+let page=0;
+function render(){
+ const query=$("search").value.trim().toLowerCase(),flag=$("filter").value;
+ const filtered=data.pairs.filter(p=>(!flag||p.flags.includes(flag))&&[p.case_id,p.baseline.source,p.candidate.source].some(t=>t.toLowerCase().includes(query)));
+ const n=filtered.length,size=30;
+ $("rows").replaceChildren(); $("count").textContent=n+" of "+s.matched;
+ for(const p of filtered.slice(page*size,(page+1)*size)){
+ const btn=add($("rows"),"button","","case");add(btn,"div",p.case_id,"id");
+ const badges=add(btn,"div","","tags");
+ for(const key of p.flags.length?p.flags:[""])badge(badges,key);
+ btn.onclick=()=>select(p,btn);
+ }
+ $("prev").disabled=page===0;$("next").disabled=(page+1)*size>=n;
+ $("pages").style.display=n>size?"flex":"none";
+ $("page").textContent=(page+1)+" / "+Math.ceil(n/size);
+ $("rows").scrollTop=0;
+ select(filtered[page*size],$("rows").firstChild);
+}
+$("prev").onclick=()=>{page--;render()};$("next").onclick=()=>{page++;render()};
+$("filter").onchange=$("search").oninput=()=>{page=0;render()};
+render();
+</script>
+</body></html>
