@@ -28,8 +28,8 @@ jobs:
             --pattern roborundiff-0.5.0-py3-none-any.whl --pattern roborundiff-0.5.0.tar.gz
           cd dist
           sha256sum -c - <<'CHECKSUMS'
-          f7cd13a6a3d8ccb78ae2f7e5013590503b53005fac7ceee31223d828e81b340b  roborundiff-0.5.0-py3-none-any.whl
-          b2d462d74d7da8a9953d7783d2e04f58de73a4bee4bc6d03a1b20527a9318b0f  roborundiff-0.5.0.tar.gz
+          d1605ca168cd97abcf502dbb3ae01672b3e9b5903de058ff6874cf8b45d0dbaf  roborundiff-0.5.0-py3-none-any.whl
+          ff893e161030f523aa5c0d94241187f435b49e45e3005cf165ae3d955a953f74  roborundiff-0.5.0.tar.gz
           CHECKSUMS
       - name: Publish verified files via PyPI Trusted Publishing
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

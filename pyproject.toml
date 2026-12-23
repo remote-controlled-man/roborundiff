@@ -31,4 +31,4 @@ roborundiff = "roborundiff.cli:main"
 line-length = 100
 
 [tool.uv.build-backend]
-source-include = ["README.md", "GLOSSARY.md", "docs/**", "examples/*.py", "tests/*.py", "tests/robot/**", "tests/robot.rrd.json","tests/robot.toml", "action.py", "action.yml", "README.zh-CN.md"]
+source-include = ["README.md", "GLOSSARY.md", "docs/**", "examples/*.py", "tests/*.py", "tests/robot/**", "tests/robot.rrd.json", "tests/robot.toml", "action.py", "action.yml", "README.zh-CN.md"]

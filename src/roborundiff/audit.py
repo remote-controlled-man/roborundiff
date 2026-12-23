@@ -29,6 +29,7 @@ def _has_field(ep, raw, field):
 def _collect(run, rules, model, task, meta):
     issues = {issue: "" for issue in artifact_issues(run, rules)}
     unpaired = Counter()
+    missing_counts = Counter()
     scopes = {}
     smoke = False
 
@@ -40,7 +41,9 @@ def _collect(run, rules, model, task, meta):
                 unpaired[raw[UNPAIRED], raw[SCOPE]] += 1
                 for field in rules.get("require", []):
                     if not _has_field(ep, raw, field):
-                        issues.setdefault(("missing_unpaired_field", raw[SCOPE], field), ep.source)
+                        identity = ("missing_unpaired_field", raw[SCOPE], field)
+                        missing_counts[identity] += 1
+                        issues.setdefault(identity, ep.source)
                 continue
             scopes[ep.case_id] = raw.get(SCOPE)
             if ep.conflict:
@@ -57,7 +60,7 @@ def _collect(run, rules, model, task, meta):
         issues["smoke_only", "", ""] = ""
     for (reason, group), count in unpaired.items():
         issues[reason, group, str(count)] = ""
-    return rows, issues, unpaired, scopes
+    return rows, issues, unpaired, scopes, missing_counts
 
 
 def audit(run, *, plan=None, baseline=None, task=None, model=None, meta=None):
@@ -66,9 +69,9 @@ def audit(run, *, plan=None, baseline=None, task=None, model=None, meta=None):
         if value is not None and name in rules and rules[name] != value:
             raise ValueError(f"{name} differs from plan")
     selectors = (model or rules.get("model"), task or rules.get("task"), meta)
-    rows, issues, unpaired, scopes = _collect(run, rules, *selectors)
-    parent, previous, prior_unpaired, _ = (
-        ({}, {}, {}, {}) if baseline is None else _collect(baseline, rules, *selectors)
+    rows, issues, unpaired, scopes, missing_counts = _collect(run, rules, *selectors)
+    parent, previous, prior_unpaired, _, prior_counts = (
+        ({}, {}, {}, {}, Counter()) if baseline is None else _collect(baseline, rules, *selectors)
     )
     findings = []
 
@@ -108,7 +111,7 @@ def audit(run, *, plan=None, baseline=None, task=None, model=None, meta=None):
                 add("coverage_loss", group, str(count))
     for identity, source in sorted(issues.items()):
         code, key, field = identity
-        known = identity in previous
+        known = identity in previous and missing_counts[identity] <= prior_counts[identity]
         if code in {"unseeded", "missing_per_episode", "smoke_only"}:
             add(code, key, field, "warn", source, known)
         elif (
@@ -120,6 +123,8 @@ def audit(run, *, plan=None, baseline=None, task=None, model=None, meta=None):
             add("first_observed_conflict", key, field, "warn", source)
         else:
             add(code, key, field, "warn" if known else "block", source, known)
+        if identity in missing_counts:
+            findings[-1]["affected"] = missing_counts[identity]
     for key in sorted(parent.keys() & rows.keys()):
         a, b = parent[key], rows[key]
         for field in changed_conditions(a, b):
@@ -132,6 +137,18 @@ def audit(run, *, plan=None, baseline=None, task=None, model=None, meta=None):
         add("smoke_baseline", "", "", "warn")
     findings.sort(key=lambda item: item["severity"])
     blocks = sum(f["severity"] == "block" for f in findings)
+
+    def verified_resolution(identity):
+        code, key, _ = identity
+        if code == "conflict":
+            return key in rows and rows[key].has_claim
+        if code == "missing_field":
+            return key in rows
+        if code in {"unseeded", "missing_per_episode", "missing_unpaired_field"}:
+            return key in observed_groups and (code, key) not in unpaired
+        return True
+
+    observed_groups = set(scopes.values()) | {group for _, group in unpaired}
     return {
         "status": "block" if blocks else "warn" if findings else "pass",
         "episodes": len(rows) + sum(unpaired.values()),
@@ -141,8 +158,7 @@ def audit(run, *, plan=None, baseline=None, task=None, model=None, meta=None):
         "warnings": len(findings) - blocks,
         "inherited": sum(f["inherited"] for f in findings),
         "resolved": sum(
-            code not in {"conflict", "missing_field"} or key in rows
-            for code, key, _ in previous.keys() - issues.keys()
+            verified_resolution(identity) for identity in previous.keys() - issues.keys()
         ),
         "findings": findings,
     }
@@ -172,6 +188,8 @@ def summary(result, markdown=False):
         lines.append(" · ".join(f"{n} {code}" for code, n in counts.items()))
     for item in result["findings"][:20]:
         detail = " · ".join(_code(item[k]) for k in ("case_id", "field", "source") if item[k])
+        if "affected" in item:
+            detail += f" · {item['affected']} affected"
         label = "inherited" if item["inherited"] else item["severity"]
         lines.append(f"- {label} · {item['code']} · {detail}")
     if len(result["findings"]) > 20:

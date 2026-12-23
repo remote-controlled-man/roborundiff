@@ -74,7 +74,7 @@ Paths start at the run directory or the input file's parent. Use relative paths 
 
 An explicit success claim against evaluator failure is a conflict. If a paired failed parent had no explicit claim, the conflict is first-observed and advisory. With a baseline, losing an explicit claim blocks even if a termination reason is available. Use `check --integrity` for a different policy on explained losses. Conditions alone are advisory. They cannot establish causation or cancel other findings.
 
-A LeRobot `seed: null` or a validated boolean `successes` list without `per_episode` gives a task-level warning. There is no pairing by position. A required case list still needs identifiable rows. Losing previously identifiable cases blocks. Smoke runs skip outcome regressions. Keep producer tests enabled, since no output audit can detect a crash that left stale files behind.
+A LeRobot `seed: null` or a validated boolean `successes` list without `per_episode` gives a task-level warning. There is no pairing by position. For unpairable rows, a required field is checked by task. `affected` counts missing values. An increase blocks, while a stable count cannot reveal which individual row changed. A required case list still needs identifiable rows. Losing previously identifiable cases blocks. Smoke runs skip outcome regressions. Keep producer tests enabled, since no output audit can detect a crash that left stale files behind.
 
 ## pytest and GitHub Actions
 

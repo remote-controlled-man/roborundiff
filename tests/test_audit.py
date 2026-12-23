@@ -231,3 +231,28 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(self.audit(1, *args)["blocking"], 1)
         self.current.write_text(json.dumps([old, old]))
         self.assertEqual(self.audit(2, *args)["status"], "invalid")
+
+    def test_unpaired_field_growth(self):
+        self.plan.write_text('version=1\ntask="push"\nrequire=["metrics.probe"]')
+        ep = {"episode_ix": 0, "seed": None, "success": True}
+        other = {**ep, "episode_ix": 1}
+        one = {"per_episode": [ep, {**other, "metrics": {"probe": 0}}]}
+        two = {"per_episode": [ep, other]}
+        self.base.write_text(json.dumps(one))
+        self.current.write_text(json.dumps(two))
+        r = self.audit(1, "--baseline", self.base)
+        self.assertEqual(r["blocking"], 1)
+        self.assertEqual(r["findings"][0]["code"], "missing_unpaired_field")
+        self.assertEqual(r["findings"][0]["affected"], 2)
+        self.assertEqual(r["paired"], 0)
+        self.base.write_text(json.dumps(two))
+        self.current.write_text(json.dumps(one))
+        self.assertEqual(self.audit(0, "--baseline", self.base)["blocking"], 0)
+
+    def test_lost_evidence_is_not_a_fix(self):
+        self.base.write_text('[{"case_id":"a","success":false,"claim":"success"}]')
+        self.current.write_text('[{"case_id":"a","success":false}]')
+        self.plan.write_text('version=1\ncases=["a"]')
+        self.assertEqual(self.audit(1, "--baseline", self.base)["resolved"], 0)
+        self.current.write_text('[{"case_id":"a","success":false,"claim":"failure"}]')
+        self.assertEqual(self.audit(0, "--baseline", self.base)["resolved"], 1)
