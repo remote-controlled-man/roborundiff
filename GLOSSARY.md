@@ -36,3 +36,9 @@ The reviewed evidence expected for each case in a saved run. An expected failure
 
 **Offline replay**
 Reading the current evaluation output again and checking it against a replay snapshot. It checks recorded evidence without running a policy or simulator.
+
+**Evaluation plan**
+A reviewed list of expected scenario IDs and evidence requirements. It can be written before a run or generated from a trusted example. Outcomes may vary.
+
+**Inherited finding**
+An issue already present in the supplied parent for the same case and evidence field. An audit reports it separately from a newly introduced failure.

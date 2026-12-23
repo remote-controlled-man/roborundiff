@@ -4,8 +4,8 @@ build-backend = "uv_build"
 
 [project]
 name = "roborundiff"
-version = "0.4.0"
-description = "Offline regression testing for robot agents. Replay LeRobot and RoboTwin evidence in pytest and GitHub Actions."
+version = "0.5.0"
+description = "Offline regression testing for robot agents. Audit and replay LeRobot and RoboTwin evidence in pytest and GitHub Actions."
 readme = "docs/package.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -31,4 +31,4 @@ roborundiff = "roborundiff.cli:main"
 line-length = 100
 
 [tool.uv.build-backend]
-source-include = ["README.md", "GLOSSARY.md", "docs/**", "examples/*.py", "tests/*.py", "tests/robot/**", "tests/robot.rrd.json", "action.py", "action.yml", "README.zh-CN.md"]
+source-include = ["README.md", "GLOSSARY.md", "docs/**", "examples/*.py", "tests/*.py", "tests/robot/**", "tests/robot.rrd.json", "tests/robot.toml", "action.py", "action.yml", "README.zh-CN.md"]

@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/mark.svg" width="38" height="38" align="absmiddle" alt=""> RoboRunDiff</h1>
 
 <p align="center"><strong>Regression testing for robot agents</strong><br>
-Catch lost agent claims in pytest and GitHub Actions. Replay robot evaluation logs offline or compare two policy runs.</p>
+Detect missing evaluation cases, lost agent claims and regressions in pytest and GitHub Actions. Runs offline.</p>
 
 <p align="center">
   <a href="https://github.com/remote-controlled-man/roborundiff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/remote-controlled-man/roborundiff?color=0d7668&amp;label=release"></a>
@@ -10,7 +10,7 @@ Catch lost agent claims in pytest and GitHub Actions. Replay robot evaluation lo
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> · <a href="#replay-in-pytest-and-github-actions">pytest &amp; CI</a> · <a href="docs/workflows.md">Guides</a> · <a href="docs/formats.md">Formats</a> · <a href="docs/evidence.md">Cases</a> · <a href="README.zh-CN.md">中文</a>
+  <a href="#quick-start">Quick start</a> · <a href="#audit-a-pull-request">PR audit</a> · <a href="#replay-in-pytest-and-github-actions">pytest &amp; CI</a> · <a href="docs/workflows.md">Guides</a> · <a href="docs/formats.md">Formats</a> · <a href="docs/evidence.md">Cases</a> · <a href="README.zh-CN.md">中文</a>
 </p>
 
 [![500 LeRobot PushT episodes. Diffusion Policy gained 124 cases and lost 88 compared with VQ-BeT. The other 288 outcomes were unchanged.](docs/pusht.svg)](docs/workflows.md#replay-pusht)
@@ -44,6 +44,27 @@ Select `place_shoe-randomized-016` in the report to compare [events 142 and 136]
 
 On a remote machine, copy `roborundiff-report/` and open `index.html` locally. For another demo, choose a fresh directory with `--out`.
 
+## Audit a pull request
+
+**Did both runs skip the same task?** In an [OpenPI reproduction test](docs/audit.md#what-we-tested), both controllers silently lost the same episode. A tie at 2/4 became 2/3 versus 1/3. Comparing only the remaining IDs cannot tell you what vanished.
+
+Start from a complete, trusted run. Run `plan` **once**, review the IDs and commit the file. Have your evaluator produce fresh output before each `audit`.
+
+```sh
+roborundiff plan runs/base --out roborundiff.toml
+roborundiff audit runs/current --baseline runs/base --plan roborundiff.toml
+```
+
+The plan fixes the case list and leaves outcomes free. Adding `--baseline` also catches success → failure, new conflicts and lost claims. A known conflict stays visible without blocking. If your runs are stochastic, omit the baseline to check coverage and evidence without comparing outcomes.
+
+| PR result | Exit | Example |
+| --- | --- | --- |
+| `pass` / `warn` | 0 | Clean run, inherited issue or changed playbook |
+| `block` | 1 | Missing planned seed or newly missing required metric |
+| `invalid` | 2 | Duplicate identity or inconsistent evaluator data |
+
+[Use `assert_audit` or the Action](docs/audit.md) · [Require metrics, recording files or NPZ arrays](docs/audit.md#require-evidence) · [Results on 12 historical changes](docs/audit.md#what-we-tested)
+
 ## Replay in pytest and GitHub Actions
 
 **Can your exporter still report a known failure correctly?** In [PR #1](https://github.com/remote-controlled-man/roborundiff/pull/1), we removed one confirmed success claim from [four public RoboTwin examples](tests/robot/README.md). The evaluator still scored 0/4. Both [pytest and the Action failed](https://github.com/remote-controlled-man/roborundiff/actions/runs/51380043012) on `shake_bottle-randomized-013`, event 28. [Restoring that one field](https://github.com/remote-controlled-man/roborundiff/actions/runs/51380245831) passed the same snapshot.
@@ -69,7 +90,7 @@ In your project, review and commit the sample and `tests/robot.rrd.json` once. A
 - uses: actions/setup-python@v7
   with:
     python-version: '3.12'
-- uses: remote-controlled-man/roborundiff@v0.4.0
+- uses: remote-controlled-man/roborundiff@v0.5.0
 ```
 
 Replay rereads saved data offline. To test **your code change**, [export to a temporary file and call `assert_replay`](docs/workflows.md#offline-replay), or generate the current run before the Action. To assess a new policy, evaluate it first and [compare runs](#check-your-own-runs).

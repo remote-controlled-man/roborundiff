@@ -26,6 +26,12 @@ The default readers retain one index per side. For N input rows and M matched ke
 
 The report producer writes UTF-8 files to a temporary sibling directory, then renames that directory into place. A single writer owns each destination. Existing destinations are rejected. A partial-coverage report is deliberately retained and the process exits 2. No common keys, malformed input, or ambiguous identity fail before writing. Conditions can affect interpretation without making identity ambiguous. They do not silently remove pairs or suppress CI gates.
 
+### Evaluation plan v1
+
+[Plans](audit.md) describe required coverage independently of results. `plan.py` validates TOML and checks artifact names without loading array payloads. `audit.py` applies the same rules to each run and compares findings by kind, subject and field. The explicit case list takes priority over observed sets. The reader exposes the raw episode only on the audit path. Unseeded LeRobot rows and validated success lists without episodes stay outside the pair index. They carry task-level coverage information only. A previously unavailable identity may be restored within that task, without inferring its prior outcome.
+
+The CLI, assertion and Action consume one audit result. The JSON below documents `diff` reports. Audit counts, findings and exit policy have a [separate contract](audit.md#read-the-result).
+
 ### Replay snapshot v1
 
 `record` indexes one run through the existing readers, then writes a new UTF-8 file exclusively. The versioned object stores selectors (`task` and `model`), a `needs_meta` flag and a map of case IDs to normalized facts. The `.rrd.json` suffix is reserved for companions and excluded from run directory scans. Source locations and human review notes are excluded from equality. The replay reader validates the schema and exact ID set before comparing types and values, including nulls. It shows the first 20 changed fields in case order. CLI and Action return 2 for invalid input and 1 for changes. The pytest plugin maps the same comparison to one test per file. The snapshot cannot supply a program to run or a path to open. The caller supplies the input, explicitly or by the companion filename.

@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/mark.svg" width="38" height="38" align="absmiddle" alt=""> RoboRunDiff</h1>
 
 <p align="center"><strong>机器人 Agent 回归测试</strong><br>
-用 pytest 和 GitHub Actions 检测自评丢失，离线回放机器人评测日志，或对比两次策略运行。</p>
+在 pytest 和 GitHub Actions 中离线检查漏跑的场景、消失的自评和策略回归。</p>
 
 <p align="center">
   <a href="https://github.com/remote-controlled-man/roborundiff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/remote-controlled-man/roborundiff?color=0d7668&amp;label=release"></a>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="#用-pytest-和-github-actions-回放">pytest 与 CI</a> · <a href="docs/workflows.md">接入指南</a> · <a href="docs/formats.md">格式</a> · <a href="docs/evidence.md">案例</a>
+  <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="#检查一次-pr">PR 检查</a> · <a href="#用-pytest-和-github-actions-回放">pytest 与 CI</a> · <a href="docs/workflows.md">接入指南</a> · <a href="docs/formats.md">格式</a> · <a href="docs/evidence.md">案例</a>
 </p>
 
 [![LeRobot PushT 的 500 对评测记录中，Diffusion Policy 相对 VQ-BeT 新增 124 次成功，丢掉 88 个原本能完成的场景，另 288 对结果不变。](docs/pusht.svg)](docs/workflows.md#replay-pusht)
@@ -44,6 +44,27 @@ roborundiff report --open
 
 远程运行时，把 `roborundiff-report/` 复制到本地，再打开 `index.html`。再次演示时，用 `--out` 指定新目录。
 
+## 检查一次 PR
+
+**两次评测都少跑了同一局，怎么发现？** 在 [OpenPI 复现项目的对照实验](docs/audit.md#what-we-tested)中，两侧同时少了一条轨迹。原本都是 2/4，配对后变成了 2/3 对 1/3。只对比两边剩下的 ID，无法发现少了哪局。
+
+用一份完整、可信的运行结果执行**一次** `plan`，核对 ID 后把清单提交到仓库。每次修改代码后，让评测器重新生成当前结果，再运行 `audit`。
+
+```sh
+roborundiff plan runs/base --out roborundiff.toml
+roborundiff audit runs/current --baseline runs/base --plan roborundiff.toml
+```
+
+清单只固定场景，允许结果变化。加上 `--baseline` 后，还会检查成功变失败、新的自评冲突和自评丢失。历史冲突会提示并放行。如果策略有随机性，可以去掉基线，只检查场景和证据是否完整。
+
+| PR 结果 | 退出码 | 示例 |
+| --- | --- | --- |
+| `pass` / `warn` | 0 | 检查通过、历史问题或 playbook 变化 |
+| `block` | 1 | 清单里的种子缺失，或本次丢失必需的指标 |
+| `invalid` | 2 | 场景 ID 重复，或评测器数据相互矛盾 |
+
+[接入 `assert_audit` 或 Action](docs/audit.md) · [检查指标、录制文件或 NPZ 数组](docs/audit.md#require-evidence) · [12 组历史提交的复验结果](docs/audit.md#what-we-tested)
+
 ## 用 pytest 和 GitHub Actions 回放
 
 **改完导出代码，之前发现的失败还能复现吗？** 在 [PR #1](https://github.com/remote-controlled-man/roborundiff/pull/1) 中，我们从[四条 RoboTwin 公开样本](tests/robot/README.md)里删掉了一条已确认的成功自评。评测分数仍是 0/4，[pytest 和 Action 都报错](https://github.com/remote-controlled-man/roborundiff/actions/runs/51380043012)，指向 `shake_bottle-randomized-013` 的事件 28。[只恢复这一处](https://github.com/remote-controlled-man/roborundiff/actions/runs/51380245831)，同一份快照就通过了。
@@ -69,7 +90,7 @@ python -m pytest -q tests/robot.rrd.json
 - uses: actions/setup-python@v7
   with:
     python-version: '3.12'
-- uses: remote-controlled-man/roborundiff@v0.4.0
+- uses: remote-controlled-man/roborundiff@v0.5.0
 ```
 
 离线回放会重新读取已有产物。要测到**刚改的导出逻辑**，请[在测试中生成临时文件并调用 `assert_replay`](docs/workflows.md#offline-replay)，或在 Action 前生成当前产物。要判断新策略的实际表现，先运行评测，再[对比两次结果](#接入自己的评测)。

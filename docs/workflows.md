@@ -11,6 +11,10 @@ Run the project's own evaluator first. Keep one reviewed reference outside the w
 
 The experiments below ship with the source checkout. They need real paired artifacts from the corresponding revisions before promotion to native readers. Use a separate Python 3.11+ environment for RoboRunDiff. No training libraries, models or simulators run inside the comparison.
 
+## PR evidence audit
+
+To check a changing run, [audit the planned cases and required evidence](audit.md). Use `roborundiff audit runs/current --baseline runs/base --plan roborundiff.toml`. Keep exact replay for reviewed fixtures. A plan is opt-in and does not change `check` or `replay`.
+
 ## Offline replay
 
 For deterministic readers, exporters and evaluators, keep a tiny reviewed set of successes, failures and evidence gaps. Use `roborundiff record tests/robot` once on the current directory of episodes. Inspect the generated `tests/robot.rrd.json` before committing it. Use `roborundiff replay tests/robot` or run `python -m pytest -q` with `roborundiff[pytest]` installed. To change the expectation deliberately, record to `--out proposed.json` outside the run, review the diff, then replace the old snapshot yourself.
@@ -196,7 +200,7 @@ roborundiff check base.jsonl next.jsonl
 
 The [runtime](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc4809d678c008c724f465b/src/runtime/episode.py#L240-L251) separates session termination from Prime's [explicit finish](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc4809d678c008c724f465b/src/backend/controller.py#L672-L675). A session can complete with a failed claim. The exporter uses `summary.json` → `orchestrator_result.status` for the claim and [`verifier.json`](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc4809d678c008c724f465b/src/runtime/episode.py#L290-L301) → `task_success` for the independent outcome. Missing claims remain unknown. A successful grasp, reward or tool call cannot substitute for task completion.
 
-Keys include environment, robot profile, task and seed. Recorded motion speed, task runner and multiview settings are conditions. Review restart history, simulator budgets and playbook versions separately. Export fails on incomplete verdicts, inconsistent summaries, partial task modes and duplicate identities. Use a fresh destination for each export and stop if the producer or exporter fails.
+Keys include environment, robot profile, task and seed. When present, the exporter preserves motion speed, task runner, multiview, model, provider and the manipulation playbook's version and SHA-256 as conditions. Review restart history, GPU selection and simulator budgets separately. When upgrading the exporter, regenerate both sides with the same version and review added conditions before replacing a snapshot. Export fails on incomplete verdicts, inconsistent summaries, partial task modes and duplicate identities. Use a fresh destination for each export and stop if the producer or exporter fails.
 
 ## GitHub Actions
 
@@ -217,13 +221,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: remote-controlled-man/roborundiff@v0.4.0
+      - uses: remote-controlled-man/roborundiff@v0.5.0
 ```
 
 For another layout set `with.run` to the current run and optionally `with.snapshot` to the reviewed JSON. On Parquet inputs install `duckdb>=2.0.1,<3` in the runner's Python first. Pass a local `meta` path for receipt recovery. For a single evaluation, choose `mode: check` with `run` and optionally `model`. With two prepared runs, replace the last step above with this one.
 
 ```yaml
-- uses: remote-controlled-man/roborundiff@v0.4.0
+- uses: remote-controlled-man/roborundiff@v0.5.0
   with:
     mode: check
     baseline: runs/reference

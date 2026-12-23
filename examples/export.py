@@ -99,6 +99,24 @@ def robotuse(path):
         claims = {"completed": "success", "failed": "failure", "unknown": "unknown"}
         if status is not None and (not isinstance(status, str) or status not in claims):
             raise ValueError(f"{folder}: unsupported finish status")
+        conditions = {
+            k: summary[k]
+            for k in ("motion_speed_scale", "task_runner", "multiview", "model", "provider")
+            if summary.get(k) is not None
+        }
+        manipulation = summary.get("manipulation")
+        if manipulation is not None:
+            if not isinstance(manipulation, dict):
+                raise ValueError(f"{folder}: invalid manipulation")
+            book = manipulation.get("playbook")
+            if book is not None:
+                if not isinstance(book, dict):
+                    raise ValueError(f"{folder}: invalid playbook")
+                for key in ("sha256", "version"):
+                    if book.get(key) is not None:
+                        conditions["playbook_" + key] = book[key]
+        if any(not isinstance(v, (str, int, float)) for v in conditions.values()):
+            raise ValueError(f"{folder}: invalid evaluation conditions")
         yield {
             "case_id": case_id(
                 "robotuse",
@@ -110,11 +128,7 @@ def robotuse(path):
             "success": verdict["task_success"],
             "claim": claims.get(status),
             "end_reason": summary.get("orchestrator_status"),
-            "conditions": {
-                k: summary[k]
-                for k in ("motion_speed_scale", "task_runner", "multiview")
-                if k in summary
-            },
+            "conditions": conditions,
             "source_ref": (folder / "verifier.json").relative_to(path).as_posix()
             + " + summary.json",
         }

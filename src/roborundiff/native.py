@@ -3,6 +3,11 @@
 import json
 import math
 
+# Object keys keep reader annotations distinct from any user-provided JSON key.
+SCOPE = object()
+UNPAIRED = object()
+RAW = object()
+
 
 def _key(prefix, *parts):
     return prefix + "/" + json.dumps(parts, ensure_ascii=False, separators=(",", ":"))
@@ -32,14 +37,18 @@ def _counts(summary, source, total, wins):
             raise ValueError(f"{source}: {k} disagrees with per_episode")
 
 
-def lerobot(data, name, task, descriptions):
+def lerobot(data, name, task, descriptions, *, audit=False):
     if "per_task" not in data:
         if not task or not task.strip():
             raise ValueError(
                 f"{name}: supply --task for both single-task LeRobot files after confirming the same task"
             )
         yield from _episodes(
-            data, name + ":", (task,), _object(data.get("aggregated", {}), name + ":aggregated")
+            data,
+            name + ":",
+            (task,),
+            _object(data.get("aggregated", {}), name + ":aggregated"),
+            audit=audit,
         )
         return
     if not isinstance(data["per_task"], list) or not data["per_task"]:
@@ -58,7 +67,7 @@ def lerobot(data, name, task, descriptions):
         seen.add(scope)
         metrics = _object(entry.get("metrics"), source + ".metrics")
         description = f"{scope[0]}_{scope[1]}"
-        for locator, row in _episodes(metrics, source + ".metrics.", scope, entry):
+        for locator, row in _episodes(metrics, source + ".metrics.", scope, entry, audit=audit):
             if description in descriptions:
                 row["conditions"] = {
                     "instruction": _text(
@@ -71,7 +80,23 @@ def lerobot(data, name, task, descriptions):
     _counts(_object(data.get("overall", {}), name + ":overall"), name, total, wins)
 
 
-def _episodes(metrics, prefix, scope, summary):
+def _episodes(metrics, prefix, scope, summary, *, audit=False):
+    if audit and "per_episode" not in metrics and "successes" in metrics:
+        outcomes = metrics["successes"]
+        if (
+            not isinstance(outcomes, list)
+            or not outcomes
+            or any(type(x) is not bool for x in outcomes)
+        ):
+            raise ValueError(f"{prefix}invalid successes")
+        _counts(summary, prefix, len(outcomes), sum(outcomes))
+        group = _key("lerobot", *scope)
+        for i, ok in enumerate(outcomes):
+            yield (
+                f"{prefix}successes[{i}]",
+                {"case_id": group, "success": ok, SCOPE: group, UNPAIRED: "missing_per_episode"},
+            )
+        return
     episodes = metrics.get("per_episode")
     if not isinstance(episodes, list) or not episodes:
         raise ValueError(f"{prefix}per_episode required with episode_ix, seed and success")
@@ -84,12 +109,21 @@ def _episodes(metrics, prefix, scope, summary):
         if ix in seen or ix >= len(episodes):
             raise ValueError(f"{source}: duplicate or missing episode_ix")
         seen.add(ix)
-        seed = _integer(ep.get("seed"), source + " seed")
+        seed = ep.get("seed")
+        unseeded = audit and "seed" in ep and seed is None
+        if not unseeded:
+            _integer(seed, source + " seed")
         ok = ep.get("success")
         if type(ok) is not bool:
             raise ValueError(f"{source}: expected boolean success")
         outcomes.append(ok)
-        yield source, {"case_id": _key("lerobot", *scope, ix, seed), "success": ok}
+        row = {"case_id": _key("lerobot", *scope, ix, seed), "success": ok}
+        if audit:
+            row[SCOPE] = _key("lerobot", *scope)
+            row[RAW] = ep
+            if unseeded:
+                row[UNPAIRED] = "unseeded"
+        yield source, row
     if "successes" in metrics and (
         metrics["successes"] != outcomes or any(type(x) is not bool for x in metrics["successes"])
     ):
@@ -97,7 +131,7 @@ def _episodes(metrics, prefix, scope, summary):
     _counts(summary, prefix, len(episodes), sum(outcomes))
 
 
-def lerobot_directory(info, path, task):
+def lerobot_directory(info, path, task, *, audit=False):
     metrics_path = path.with_name("metrics.json")
     desc_path = path.with_name("task_descriptions.json")
     metrics = (
@@ -143,7 +177,7 @@ def lerobot_directory(info, path, task):
                 raise ValueError("metrics.json: different task from --task")
             task = metadata["task"]
     total = wins = 0
-    for source, row in lerobot(info, path.name, task, desc):
+    for source, row in lerobot(info, path.name, task, desc, audit=audit):
         total += 1
         wins += row["success"]
         row.setdefault("conditions", {}).update(metadata)

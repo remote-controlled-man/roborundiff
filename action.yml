@@ -2,7 +2,7 @@ name: RoboRunDiff
 description: Replay a robot evaluation snapshot or check logged outcomes and agent claims offline
 inputs:
   mode:
-    description: Replay reviewed evidence or check one or two runs (replay or check)
+    description: Choose replay, audit or check
     default: 'replay'
   run:
     description: Current run file or directory
@@ -13,8 +13,11 @@ inputs:
   meta:
     description: Local RoboTwin metadata directory
     default: ''
+  plan:
+    description: Audit only. Path to a reviewed TOML plan
+    default: ''
   baseline:
-    description: Check only. Compare this baseline against run
+    description: Check or audit. Compare this baseline against run
     default: ''
   expect:
     description: Check only. Require this many episodes or pairs
@@ -23,10 +26,10 @@ inputs:
     description: Two-run check only. Allow explained losses of claims
     default: 'false'
   task:
-    description: Check only. Task identity for anonymous LeRobot files
+    description: Check or audit. Task identity for anonymous LeRobot files
     default: ''
   model:
-    description: Single-run check only. RoboTwin model
+    description: Single-run check or audit. RoboTwin model
     default: ''
   baseline-model:
     description: Two-run check only. RoboTwin baseline model
@@ -36,7 +39,7 @@ inputs:
     default: ''
 outputs:
   exit-code:
-    description: '0 passed, 1 finding, 2 invalid or incomplete input'
+    description: '0 passed or advisory, 1 blocking finding, 2 invalid or incomplete input'
     value: ${{ steps.review.outputs.exit-code }}
 runs:
   using: composite
@@ -44,6 +47,7 @@ runs:
     - id: review
       shell: bash
       env:
+        RRD_PLAN: ${{ inputs.plan }}
         RRD_MODE: ${{ inputs.mode }}
         RRD_RUN: ${{ inputs.run }}
         RRD_SNAPSHOT: ${{ inputs.snapshot }}

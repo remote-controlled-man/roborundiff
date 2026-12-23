@@ -76,6 +76,15 @@ def inspect_run(episodes):
     }
 
 
+def changed_conditions(a, b):
+    return sorted(
+        k
+        for k in a.conditions.keys() | b.conditions.keys()
+        if a.conditions.get(k) != b.conditions.get(k)
+        or type(a.conditions.get(k)) != type(b.conditions.get(k))
+    )
+
+
 def compare(baseline, candidate, max_calls=None):
     left, right = _index(baseline, "baseline"), _index(candidate, "candidate")
     if any(r.smoke_limit is not None for side in (left, right) for r in side.values()):
@@ -104,12 +113,7 @@ def compare(baseline, candidate, max_calls=None):
             flags.append("baseline_conflict")
         if b.success and not a.success:
             flags.append("gain")
-        fields = sorted(
-            k
-            for k in a.conditions.keys() | b.conditions.keys()
-            if a.conditions.get(k) != b.conditions.get(k)
-            or type(a.conditions.get(k)) != type(b.conditions.get(k))
-        )
+        fields = changed_conditions(a, b)
         if fields:
             flags.append("conditions")
         for status in ("missing", "recovered"):
