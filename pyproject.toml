@@ -4,8 +4,8 @@ build-backend = "uv_build"
 
 [project]
 name = "roborundiff"
-version = "0.2.1"
-description = "Offline robot agent regression testing. Compare LeRobot and other evaluation logs by episode and catch false success claims in CI."
+version = "0.3.0"
+description = "Offline robot agent regression testing. Check LeRobot evaluations, audit RoboTwin assessment receipts and compare robot episodes in CI."
 readme = "docs/package.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

@@ -18,6 +18,24 @@ The **claims** demo selects these two randomized shoe tasks. In `place_shoe-rand
 
 The 115 pairs matching the recorded caps have 34 → 31 successes. The remaining 185 ran with different cap settings. The authors describe selective reruns. Restricting to the matching subset can bias the ranking. The two models differ in additional ways. The comparison describes two configurations with multiple differences.
 
+## Where did the claims go?
+
+On the original 300 RoboTwin pairs, the same 38 episodes lost explicit verdicts. The benchmark ended 29 on success, seven reached the context cap and two hit the step limit. In a retrospective subset of five improved cases with unchanged recorded conditions, strict `check` returned 1 and `check --integrity` returned 0. The complete comparison still contains 28 regressions and three new conflicts. Selection after the fact does not estimate false alarm rates.
+
+With the four [supplementary metadata shards](receipts.tsv), coverage becomes 48/300 → 33/300. All 38 losses remain. A recovered failure verdict on the baseline for `stack_bowls_three-clean-015` adds a 39th loss, a candidate context cap. All six candidate conflicts remain unchanged.
+
+## The missing receipt
+
+Across 699 [Agent-as-Policy RoboTwin episodes](https://huggingface.co/datasets/Agent-as-Policy/agent-as-policy-sim/blob/main/README.md), 151 ended with a direct `assess` event. Four had empty outputs. The corresponding [metadata](https://huggingface.co/datasets/Agent-as-Policy/agent-as-policy-sim/blob/main/docs/SIMULATORS.md) confirmed three failure claims and one success claim. The latter came from a separate 99-episode partial run of Qwen3.6-35B-A3B.
+
+| Evidence for `shake_bottle-randomized-013` | Recorded value |
+| --- | --- |
+| Case | Seed 100020, initial state 13, attempt 1 |
+| [Parquet](https://huggingface.co/datasets/Agent-as-Policy/agent-as-policy-sim/blob/0286d531c69037c3a23f25784cc010a58eb20375/robotwin/data/eval-0009.parquet) | Event 28 requested success on observation `o16`. The response is empty. |
+| [Metadata](https://huggingface.co/datasets/Agent-as-Policy/agent-as-policy-sim/blob/0286d531c69037c3a23f25784cc010a58eb20375/robotwin/meta/eval-0009.jsonl.gz) | Line 3 confirms an accepted success claim for `o16` and an independently evaluated failure. |
+
+The single-run conflict count rises from 16 to 17. Against AGP_Qwen3.6 (SFT) on this case, the tool already flagged the task regression. Recovery adds a new conflict. The full 300-to-99 comparison is incomplete and returns 2. This is a comparison of selected records, not a policy ranking or a recall estimate.
+
 ## What can you learn from the underlying tool call?
 
 One RoboTwin conflict led to a unit conversion error. For `place_a2b_left-randomized-015`, seed 100019, the task required a bell and a loaf of bread to be less than 50 mm apart along the forward axis. In [shard 0011](https://huggingface.co/datasets/Agent-as-Policy/agent-as-policy-sim/blob/0286d531c69037c3a23f25784cc010a58eb20375/robotwin/data/eval-0011.parquet), events 61 and 62 refer to the same observation, `o77`.
@@ -61,6 +79,19 @@ To keep the three reports, run these commands in the same shell with fresh desti
 roborundiff diff "$data/robotwin" "$data/robotwin" --baseline-model Qwen3.8-Flash-Next --candidate-model 'AGP_Qwen3.6 (SFT)' --out review-shoes
 roborundiff diff "$data/before" "$data/after" --out review-libero
 roborundiff diff "$data/run2" "$data/run3" --max-calls 130 --out review-inkling
+```
+
+For the optional receipt check, add the four compressed JSONL files (about 80 MiB) in the same shell. Verify each digest in [receipts.tsv](receipts.tsv). Each of these single-run checks reports conflicts and returns 1.
+
+```bash
+mkdir -p "$data/meta"
+tail -n +2 docs/receipts.tsv | while read -r file digest url
+do
+  curl -fsSL --retry 2 "$url" -o "$data/$file" || exit 1
+  printf '%s  %s\n' "$digest" "$data/$file" | shasum -a 256 -c - || exit 1
+done
+roborundiff check "$data/robotwin" --model Qwen3.6-35B-A3B --expect 99
+roborundiff check "$data/robotwin" --model Qwen3.6-35B-A3B --meta "$data/meta" --expect 99
 ```
 
 ## Source credit and scope

@@ -5,28 +5,31 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from .compare import compare
+from .compare import compare, inspect_run
 from .demo import demo
 from .read import read_run
-from .report import console, markdown, markdown_error, write_review
+from .report import console, markdown, markdown_error, single_review, write_review
 
 DEFAULT = Path("roborundiff-report")
 GATES = {
     "regression": "regressions",
     "new-conflict": "new_conflicts",
     "claim-loss": "claim_losses",
+    "unexplained-claim-loss": "unexplained_claim_losses",
     "first-observed-conflict": "first_observed_conflicts",
 }
 
 
 def _parser():
     parser = argparse.ArgumentParser(
-        prog="roborundiff", description="Compare two robot evaluations offline."
+        prog="roborundiff", description="Check one robot evaluation or compare two runs offline."
     )
     commands = parser.add_subparsers(dest="command", required=True)
     inputs = argparse.ArgumentParser(add_help=False)
     inputs.add_argument("baseline", type=Path)
-    inputs.add_argument("candidate", type=Path)
+    inputs.add_argument(
+        "--meta", type=Path, help="Local RoboTwin meta directory for empty assessment receipts"
+    )
     inputs.add_argument(
         "--baseline-model", help="RoboTwin baseline model in a shared evaluation split"
     )
@@ -36,20 +39,24 @@ def _parser():
     inputs.add_argument(
         "--max-calls", type=int, help="Also count successes within this per-episode call limit"
     )
-    inputs.add_argument(
-        "--task", help="Shared task for two anonymous single-task LeRobot evaluations"
-    )
+    inputs.add_argument("--task", help="Task identity for anonymous single-task LeRobot files")
     check = commands.add_parser(
         "check",
         parents=[inputs],
-        help="Check for regressions, new conflicts and lost claims without writing files",
+        help="Check one run or review regressions, new conflicts and lost claims",
     )
-    check.add_argument("--markdown", action="store_true", help="Print a Markdown job summary")
+    check.add_argument("candidate", nargs="?", type=Path)
     check.add_argument(
-        "--expect", type=int, help="Require this exact number of pairs in the fixed suite"
+        "--integrity",
+        action="store_true",
+        help="Treat benchmark success and budget endings as advisory causes of lost claims",
     )
+    check.add_argument("--model", help="RoboTwin model for one run")
+    check.add_argument("--markdown", action="store_true", help="Print a Markdown job summary")
+    check.add_argument("--expect", type=int, help="Require this many episodes or matched pairs")
     check.set_defaults(fail_on=["regression", "new-conflict", "claim-loss"], out=None)
     diff = commands.add_parser("diff", parents=[inputs], help="Compare local files or directories")
+    diff.add_argument("candidate", type=Path)
     diff.add_argument(
         "--fail-on",
         action="append",
@@ -83,12 +90,26 @@ def main(argv=None):
             return 0
         if args.out and args.out.exists():
             raise ValueError(f"{args.out} exists, choose a fresh --out directory")
+        if args.command == "check" and args.candidate is None:
+            if args.baseline_model or args.candidate_model or args.max_calls is not None:
+                raise ValueError("use --model for one run. --max-calls needs two runs")
+            result = inspect_run(
+                read_run(args.baseline, args.model, task=args.task, meta=args.meta)
+            )
+            print(single_review(result, args.markdown))
+            if args.expect is not None and result["episodes"] != args.expect:
+                raise ValueError(f"expected {args.expect} episodes, found {result['episodes']}")
+            return int(bool(result["conflicts"]))
+        if args.command == "check" and args.integrity:
+            args.fail_on = ["regression", "new-conflict", "unexplained-claim-loss"]
+        if args.command == "check" and args.model:
+            raise ValueError("use --baseline-model and --candidate-model for two runs")
         if args.command == "demo":
             review = demo(args.example)
         else:
             review = compare(
-                read_run(args.baseline, args.baseline_model, task=args.task),
-                read_run(args.candidate, args.candidate_model, task=args.task),
+                read_run(args.baseline, args.baseline_model, task=args.task, meta=args.meta),
+                read_run(args.candidate, args.candidate_model, task=args.task, meta=args.meta),
                 args.max_calls,
             )
             review["labels"] = [

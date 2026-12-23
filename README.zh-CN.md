@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/mark.svg" width="38" height="38" align="absmiddle" alt=""> RoboRunDiff</h1>
 
 <p align="center"><strong>机器人 Agent 回归测试</strong><br>
-离线对比两份评测日志，找出哪些任务退步了，哪些任务失败了却被 Agent 报为成功。</p>
+离线检查一次评测里哪些任务失败却自报成功，或对比两次运行，找出退步的场景。</p>
 
 <p align="center">
   <a href="https://github.com/remote-controlled-man/roborundiff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/remote-controlled-man/roborundiff?color=0d7668&amp;label=release"></a>
@@ -46,7 +46,9 @@ roborundiff report --open
 
 ## 接入自己的评测
 
-保留一份评审过的基线。改完策略、提示词或控制器后，用原来的评测器重跑同一批场景。**第一个参数放基线，第二个放候选结果。**
+**只有一次运行？** 先用 `roborundiff check runs/candidate`。LeRobot CI 目录里的 `metrics.json` 和 `eval_info.json` 保持原样即可。工具会识别限制步数的冒烟测试，并阻止把它当作策略成绩比较。确认有自评冲突返回 **1**，缺少裁判结果返回 **2**。
+
+**要检查一次改动？** 保留一份评审过的基线。改完策略、提示词或控制器后，用原来的评测器重跑同一批场景。**第一个参数放基线，第二个放候选结果。**
 
 ```bash
 roborundiff check runs/baseline runs/candidate --expect 10
@@ -56,9 +58,9 @@ roborundiff check runs/baseline runs/candidate --expect 10
 
 | 输入 | 如何比较 |
 | --- | --- |
-| [LeRobot](docs/workflows.md#lerobot) | 传入两份带逐局种子的 `eval_info.json`，或传入目录一并读取任务描述。匿名日志先确认任务一致，再用 `--task` 声明任务名。 |
+| [LeRobot](docs/workflows.md#lerobot) | 传入含逐局种子的评测目录，或直接传入 `eval_info.json`，两种方式都会读取同目录的任务描述和 CI 指标。匿名日志先确认任务一致，再用 `--task` 声明任务名。 |
 | [JSON 或 JSONL](docs/formats.md#portable-episode-format) | 每局记录稳定的 `case_id` 和布尔型裁判结果 `success`。Agent 有明确自评时再写入 `claim`。 |
-| [RoboTwin、LIBERO Imitation Study、Inkling](docs/formats.md#native-inputs) | 传入支持的评测分片。RoboTwin Parquet 另需 DuckDB 和两侧的模型选择参数。 |
+| [RoboTwin、LIBERO Imitation Study、Inkling](docs/formats.md#native-inputs) | 传入支持的评测分片。RoboTwin 安装 `roborundiff[parquet]`，单次用 `--model`，比较时分别指定两侧模型。 |
 | [OpenPI](docs/workflows.md#openpi)、[官方 LIBERO](docs/workflows.md#libero)、[RobotUse](docs/workflows.md#robotuse) | [实验性导出脚本](examples/)通过了构造样例测试，仍缺完整的真实配对验证。 |
 
 ### 两次都是 1/2，哪一局出了问题？
@@ -87,7 +89,7 @@ No recorded conditions. Verify the evaluation settings separately.
 
 ## 用于代码评审
 
-**是 Agent 变了，还是日志变了？** 从 v0.2.1 起，报告列出两侧有明确自评的场景数和已配对总数。`Both` 表示两次都有明确自评的场景数。候选侧完全没有明确自评时，报告显示 `not assessable`（无法判断）。
+**是 Agent 变了，还是日志变了？** 报告列出两侧有明确自评的场景数和已配对总数。`Both` 表示两次都有明确自评的场景数。候选侧完全没有明确自评时，报告显示 `not assessable`（无法判断）。
 
 | 同一场景发生的变化 | 判定 | `check` |
 | --- | --- | --- |
@@ -96,6 +98,12 @@ No recorded conditions. Verify the evaluation settings separately.
 | 基线有明确自评，候选缺失自评或返回 `unknown`。 | 自评证据丢失 | 1 |
 
 任务退步也返回 **1**。没有阻断项时返回 **0**。输入无效、配对不完整、数量不符或读写错误优先返回 **2**。
+
+### 0.3.0 如何处理证据缺失？
+
+[RoboTwin 有 38 个场景缺少原有自评](docs/evidence.md#where-did-the-claims-go)。其中 29 次由基准在成功时结束，7 次耗尽上下文，2 次耗尽步数。默认检查仍会阻断这 38 条。使用 `roborundiff check runs/baseline runs/candidate --integrity` 可将这类情况降为提醒。任务退步、新增冲突、原因不明的自评丢失仍会阻断。[查看规则](docs/workflows.md#claim-coverage)
+
+**工具发出了请求，返回值却是空的。** 在[摇瓶任务](docs/evidence.md#the-missing-receipt)中，Parquet 最后一个事件 28 缺少回执。传入 `--meta` 后，RoboRunDiff 从同局原始记录找到观测 `o16` 的确认回执。Agent 自报成功，裁判判定失败。
 
 用 `check --markdown` 生成 [GitHub Actions 任务摘要](docs/workflows.md#github-actions)。如果策略波动较大，建议先把场景变化作为提醒，无效比较仍然阻止通过。可用下面的命令保存上例的完整证据。
 

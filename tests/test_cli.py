@@ -21,6 +21,222 @@ class CommandTest(unittest.TestCase):
             text=True,
         )
 
+    def test_single_run_detects_conflicts_without_inventing_a_baseline(self):
+        path = self.root / "one.jsonl"
+        path.write_text(
+            '{"case_id":"x","success":false,"claim":"success"}\n'
+            '{"case_id":"y","success":true,"claim":"unknown"}\n'
+        )
+        for option in ([], ["--markdown"]):
+            one = self.invoke("check", path, "--expect", "2", *option)
+            self.assertEqual(one.returncode, 1, one.stderr)
+            for text in (
+                "2 episodes",
+                "1 claim conflict",
+                "Claim coverage 1/2",
+                "1 unknown",
+                "one.jsonl:1",
+            ):
+                self.assertIn(text, one.stdout)
+            self.assertNotIn("paired", one.stdout)
+        self.assertEqual(self.invoke("check", path, "--expect", "3").returncode, 2)
+        path.write_text('{"case_id":"x","success":false}\n')
+        valid = self.invoke("check", path)
+        self.assertEqual(valid.returncode, 0)
+        self.assertIn("not assessable", valid.stdout)
+        path.write_text(path.read_text() * 2)
+        self.assertEqual(self.invoke("check", path).returncode, 2)
+        path.write_text("")
+        self.assertEqual(self.invoke("check", path).returncode, 2)
+        self.assertEqual(self.invoke("diff", path).returncode, 2)
+
+    def test_integrity_classifies_losses_without_hiding_them(self):
+        a, b = self.root / "a.json", self.root / "b.json"
+        base = [{"case_id": k, "success": False, "claim": "failure"} for k in "abc"]
+        candidate = [
+            {"case_id": "a", "success": True, "end_reason": "success", "ended_by": "benchmark_end"},
+            {"case_id": "b", "success": False, "end_reason": "step_limit"},
+            {"case_id": "c", "success": False, "end_reason": "context_cap"},
+        ]
+        a.write_text(json.dumps(base))
+        b.write_text(json.dumps(candidate))
+        self.assertEqual(self.invoke("check", a, b).returncode, 1)
+        res = self.invoke("check", a, b, "--integrity", "--markdown")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("3 claim losses", res.stdout)
+        self.assertIn("1 benchmark success", res.stdout)
+        self.assertIn("1 context cap", res.stdout)
+        self.assertIn("1 step limit", res.stdout)
+        self.assertEqual(
+            self.invoke("diff", a, b, "--out", self.out, "--fail-on", "claim-loss").returncode, 1
+        )
+        report = json.loads((self.out / "report.json").read_text())
+        self.assertEqual(report["summary"]["unexplained_claim_losses"], 0)
+        self.assertEqual(
+            {p["claim_loss_reason"] for p in report["pairs"]},
+            {"benchmark_success", "step_limit", "context_cap"},
+        )
+        for changes in (
+            {"ended_by": None},
+            {"ended_by": "agent_end"},
+            {"claim": "unknown"},
+            {"success": False},
+        ):
+            b.write_text(json.dumps([dict(candidate[0], **changes), *candidate[1:]]))
+            self.assertEqual(self.invoke("check", a, b, "--integrity").returncode, 1)
+        a.write_text(json.dumps([base[0], dict(base[1], success=True), base[2]]))
+        b.write_text(json.dumps(candidate))
+        self.assertEqual(self.invoke("check", a, b, "--integrity").returncode, 1)
+
+    def test_lerobot_ci_directory_distinguishes_smoke_from_policy_runs(self):
+        dirs = [self.root / "smoke", self.root / "full"]
+        for i, folder in enumerate(dirs):
+            folder.mkdir()
+            (folder / "eval_info.json").write_text(
+                json.dumps(
+                    {
+                        "per_task": [
+                            {
+                                "task_group": "libero_10",
+                                "task_id": 1,
+                                "metrics": {
+                                    "per_episode": [{"seed": 3, "episode_ix": 0, "success": True}]
+                                },
+                            }
+                        ]
+                    }
+                )
+            )
+            (folder / "task_descriptions.json").write_text('{"libero_10_1":"place"}')
+            (folder / "metrics.json").write_text(
+                json.dumps(
+                    {
+                        "smoke": i == 0,
+                        "n_episodes": 1,
+                        "pc_success": 100.0,
+                        "max_episode_steps": 10 if not i else None,
+                        "policy_revision": "abc",
+                        "commit": "def",
+                        "sim_tag": "test",
+                        "task_descriptions": {"libero_10_1": "place"},
+                    }
+                )
+            )
+        one = self.invoke("check", dirs[0])
+        self.assertEqual(one.returncode, 0, one.stderr)
+        self.assertIn("smoke", one.stdout)
+        self.assertNotIn("1 successes", one.stdout)
+        self.assertIn("10", one.stdout)
+        pair = self.invoke("check", *dirs)
+        self.assertEqual(pair.returncode, 2)
+        self.assertIn("smoke", pair.stderr)
+        good = self.invoke("diff", dirs[1], dirs[1], "--out", self.out)
+        self.assertEqual(good.returncode, 0, good.stderr)
+        conditions = json.loads((self.out / "report.json").read_text())["pairs"][0]["candidate"][
+            "conditions"
+        ]
+        self.assertEqual(conditions["policy_revision"], "abc")
+        self.assertEqual(conditions["instruction"], "place")
+        self.assertEqual(conditions["sim_tag"], "test")
+        self.assertEqual(conditions["commit"], "def")
+
+    def test_lerobot_companion_metadata_cannot_silently_disagree(self):
+        path = self.root / "eval_info.json"
+        path.write_text('{"per_episode":[{"episode_ix":0,"seed":100,"success":true}]}')
+        metrics = self.root / "metrics.json"
+        default = {
+            "smoke": False,
+            "n_episodes": 1,
+            "pc_success": 100.0,
+            "task": "pusht",
+            "task_descriptions": {"a": "pick"},
+        }
+        (self.root / "task_descriptions.json").write_text('{"a":"pick"}')
+        metrics.write_text(json.dumps(default))
+        self.assertEqual(self.invoke("check", self.root).returncode, 0)
+        self.assertEqual(self.invoke("check", path, "--task", "other").returncode, 2)
+        for change in (
+            {"smoke": "false"},
+            {"smoke": True},
+            {"n_episodes": 0},
+            {"pc_success": 0},
+            {"max_episode_steps": 10},
+            {"sim_tag": {}},
+            {"task_descriptions": {"a": "other"}},
+        ):
+            metrics.write_text(json.dumps(dict(default, **change)))
+            result = self.invoke("check", path, "--task", "pusht")
+            self.assertEqual(result.returncode, 2, change)
+            self.assertIn("metrics.json", result.stderr)
+        metrics.write_text(json.dumps(dict(default, smoke=True, max_episode_steps=12)))
+        self.assertEqual(
+            self.invoke("diff", path, path, "--task", "pusht", "--out", self.out).returncode, 2
+        )
+        self.assertFalse(self.out.exists())
+
+    def test_single_review_calls_out_absent_starts_limits_and_invalid_outcomes(self):
+        path = self.root / "one.jsonl"
+        items = [
+            {"case_id": "a", "success": False, "end_reason": "step_limit"},
+            {"case_id": "b", "success": False, "end_reason": "context_cap"},
+            {"case_id": "c", "success": True, "conditions": {"initial_state": 7}},
+        ]
+        path.write_text("".join(json.dumps(i) + "\n" for i in items))
+        out = self.invoke("check", path, "--markdown")
+        self.assertIn("Initial state recorded 1/3", out.stdout)
+        self.assertIn("1 context cap", out.stdout)
+        self.assertIn("1 step limit", out.stdout)
+        path.write_text(json.dumps(dict(items[0], evaluated=False)))
+        invalid = self.invoke("check", path)
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("evaluator", invalid.stderr)
+
+    def test_portable_eval_info_remains_a_valid_input(self):
+        path = self.root / "eval_info.json"
+        path.write_text('[{"case_id":"a","success":true}]')
+        self.assertEqual(self.invoke("check", path, path).returncode, 0)
+        path.write_text('{"per_episode":[{"episode_ix":0,"seed":1,"success":true}]}')
+        (self.root / "metrics.json").write_text('{"smoke":false,"task":"push"}')
+        self.assertEqual(self.invoke("check", self.root, "--expect", "1").returncode, 0)
+
+    def test_unexplained_gate_and_single_receipt_visibility(self):
+        a, b = self.root / "a.json", self.root / "b.json"
+        a.write_text('[{"case_id":"s","success":false,"claim":"failure"}]')
+        b.write_text('[{"case_id":"s","success":false,"end_reason":"context_cap"}]')
+        self.assertEqual(
+            self.invoke(
+                "diff", a, b, "--out", self.out, "--fail-on", "unexplained-claim-loss"
+            ).returncode,
+            0,
+        )
+        b.write_text(
+            '[{"case_id":"s","success":false,"end_reason":"context_cap","claim":"unknown"}]'
+        )
+        self.assertEqual(
+            self.invoke(
+                "diff", a, b, "--out", self.root / "other", "--fail-on", "unexplained-claim-loss"
+            ).returncode,
+            1,
+        )
+        b.write_text(
+            json.dumps(
+                [{"case_id": str(k), "success": False, "claim": "success"} for k in range(12)]
+            )
+        )
+        out = self.invoke("check", b)
+        self.assertIn("Showing 10 of 12", out.stdout)
+        self.assertEqual(out.returncode, 1)
+
+    def test_portable_condition_named_smoke_cannot_set_run_mode(self):
+        p = self.root / "portable.json"
+        p.write_text(
+            '[{"case_id":"one","success":true,"conditions":{"smoke":true,"max_episode_steps":"<b>untrusted</b>"}}]'
+        )
+        check = self.invoke("check", p, "--markdown")
+        self.assertNotIn("<b>", check.stdout)
+        self.assertNotIn("LeRobot smoke", check.stdout)
+        self.assertEqual(self.invoke("check", p, p).returncode, 0)
+
     def test_missing_claim_is_a_check_finding_and_optional_diff_gate(self):
         a, b = self.root / "a.json", self.root / "b.json"
         a.write_text('[{"case_id":"tower","success":false,"claim":"success"}]')

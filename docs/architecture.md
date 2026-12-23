@@ -20,6 +20,8 @@ The default readers retain one index per side. For N input rows and M matched ke
 
 ## Contract before implementation
 
+`roborundiff check RUN` validates and indexes a single run. It reports absolute conflicts without inventing a baseline. It uses the same episode identities and input checks as paired review.
+
 `roborundiff check BASELINE CANDIDATE` prints a short review without creating files. `--markdown` selects a job summary. The default checks cover regressions, new conflicts and claim loss. See the [glossary](../GLOSSARY.md). `--expect N` also rejects an unexpected pair count. `roborundiff diff BASELINE CANDIDATE --out NEW_DIR` saves all evidence with opt-in gates. A directory means its immediate supported files, sorted by filename. A prepared directory holds one run or one RoboTwin split. The [input contract](formats.md) defines the keys, optional evidence and source locations. A caller controls the direction. Different model labels are not evidence of chronological order.
 
 The report producer writes UTF-8 files to a temporary sibling directory, then renames that directory into place. A single writer owns each destination. Existing destinations are rejected. A partial-coverage report is deliberately retained and the process exits 2. No common keys, malformed input, or ambiguous identity fail before writing. Conditions can affect interpretation without making identity ambiguous. They do not silently remove pairs or suppress CI gates.
@@ -32,6 +34,8 @@ The report producer writes UTF-8 files to a temporary sibling directory, then re
 - `summary` contains paired counts and per-side successes, explicit claims, conflicts and successes in the matching-condition subset. `same_conditions` counts nonempty equal condition maps without known pairing cautions. `unknown_conditions` counts pairs where both maps are empty. A key or type difference is reported. Absent metadata cannot establish equivalence.
 - Since 0.2.1, `both_claims` counts pairs with explicit success or failure on both sides. `claim_coverage` stores the fractions `baseline`, `candidate` and `both` over `matched`. A side with zero explicit claims has zero recorded conflicts and no assessable claims. `claim_losses` counts losses per pair, independently of the net coverage change.
 - For a call limit L, `budget` counts successful episodes with recorded calls ≤ L in the full intersection. `same_budget` uses the matching-condition subset. L is inclusive. Missing counts on any paired row invalidate this calculation.
+- Since 0.3.0 each pair has a nullable `claim_loss_reason`. `summary.claim_loss_reasons` partitions all raw losses into `benchmark_success`, `context_cap`, `step_limit` and `unexplained`. `unexplained_claim_losses` counts the last group. [Integrity mode](workflows.md#claim-coverage) changes the check policy only.
+- A side can carry `ended_by`, `initial_state` and `receipt` (missing or recovered). The flags `missing_receipt` and `recovered_receipt` identify affected pairs. Summary keys such as `candidate_recovered_receipts` and `baseline_missing_receipts` count each status per side. The optional metadata lookup precedes comparison. Recovery can change claims and their coverage, never task outcomes.
 - Additional fields may appear within v1. Readers should ignore unfamiliar fields and reject unknown schema versions. A change to identity, outcome meaning or denominators requires a new version and fresh comparisons from raw runs. There is no automatic historical rewrite.
 
 ### Semantics reviewers can check

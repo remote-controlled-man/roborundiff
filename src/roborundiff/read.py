@@ -2,13 +2,14 @@
 
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 from .compare import Episode
-from .native import lerobot
+from .native import lerobot, lerobot_directory
 
 
-def _json_rows(path, task, descriptions):
+def _json_rows(path, task):
     with path.open(encoding="utf-8") as stream:
         if path.suffix == ".jsonl":
             for n, line in enumerate(stream, 1):
@@ -20,18 +21,27 @@ def _json_rows(path, task, descriptions):
         else:
             data = json.load(stream)
             if isinstance(data, dict) and ("per_episode" in data or "per_task" in data):
-                yield from lerobot(data, path.name, task, descriptions)
+                if path.name == "eval_info.json":
+                    yield from lerobot_directory(data, path, task)
+                else:
+                    yield from lerobot(data, path.name, task, {})
                 return
+            if path.name == "eval_info.json" and any(
+                path.with_name(name).exists() for name in ("metrics.json", "task_descriptions.json")
+            ):
+                raise ValueError("LeRobot sidecars require per_episode or per_task")
             if not isinstance(data, list):
                 raise ValueError(f"{path.name}: expected a JSON array")
             for i, row in enumerate(data):
                 yield f"{path.name}[{i}]", row
 
 
-def _canonical(row, source, notes=()):
+def _canonical(row, source, notes=(), receipt=None, initial=None):
     case = row["case_id"]
     if not isinstance(case, str) or not case.strip():
         raise ValueError("expected nonempty case_id")
+    if row.get("evaluated", True) is not True:
+        raise ValueError("missing evaluator outcome (evaluated must be true)")
     if row.get("success") is None:
         raise ValueError("missing evaluator outcome (success must be boolean)")
     if type(row["success"]) is not bool:
@@ -40,6 +50,8 @@ def _canonical(row, source, notes=()):
         raise ValueError("invalid claim")
     if row.get("end_reason") is not None and not isinstance(row["end_reason"], str):
         raise ValueError("invalid end_reason")
+    if row.get("ended_by") is not None and not isinstance(row["ended_by"], str):
+        raise ValueError("invalid ended_by")
     for name in ("steps", "model_calls"):
         if row.get(name) is not None and (type(row[name]) is not int or row[name] < 0):
             raise ValueError(f"invalid {name}")
@@ -49,6 +61,8 @@ def _canonical(row, source, notes=()):
         for v in conditions.values()
     ):
         raise ValueError("expected scalar conditions")
+    if initial is None:
+        initial = conditions.get("initial_state")
     return Episode(
         case,
         row["success"],
@@ -59,6 +73,9 @@ def _canonical(row, source, notes=()):
         row.get("model_calls"),
         conditions,
         notes,
+        row.get("ended_by"),
+        receipt,
+        initial if type(initial) in (str, int) and str(initial).strip() else None,
     )
 
 
@@ -78,7 +95,10 @@ def _episode(row, source, metadata):
             source += f" ({ref})"
         return _canonical(row, source)
     notes = ()
+    receipt = initial = None
     if "last_event" in row:
+        receipt = row.get("receipt")
+        initial = row["init_index"]
         key = "robotwin/" + _identity(row, "episode task task_config init_index seed")
         conditions = {
             k: row[k]
@@ -92,6 +112,7 @@ def _episode(row, source, metadata):
             )
         }
     elif "init_state" in row:
+        initial = row["init_state"]
         key = "libero/" + _identity(row, "policy suite task_id init_state seed")
         conditions = {k: row[k] for k in ("env_mode", "reseeded")}
     elif "trial" in row:
@@ -106,26 +127,26 @@ def _episode(row, source, metadata):
             notes = ("Fixture placement can depend on simulator reset history.",)
     else:
         raise ValueError("expected case_id or recognized native schema")
-    return _canonical(dict(row, case_id=key, conditions=conditions), source, notes)
+    return _canonical(
+        dict(row, case_id=key, conditions=conditions), source, notes, receipt, initial
+    )
 
 
-def read_run(path, model=None, *, task=None):
+def read_run(path, model=None, *, task=None, meta=None):
     path = Path(path)
+    if meta is not None:
+        meta = Path(meta)
+        if not model or not meta.is_dir():
+            raise ValueError("--meta requires a local metadata directory and a RoboTwin model")
     files = (
         sorted(f for f in path.iterdir() if f.suffix in {".json", ".jsonl", ".parquet"})
         if path.is_dir()
         else [path]
     )
-    descriptions = {}
-    if (
-        path.is_dir()
-        and path / "eval_info.json" in files
-        and path / "task_descriptions.json" in files
-    ):
-        files.remove(path / "task_descriptions.json")
-        descriptions = json.loads((path / "task_descriptions.json").read_text(encoding="utf-8"))
-        if not isinstance(descriptions, dict):
-            raise ValueError("task_descriptions.json: expected a task mapping")
+    directory = path if path.is_dir() else path.parent
+    info_file = directory / "eval_info.json"
+    if info_file in files and not model:
+        files = [f for f in files if f.name not in ("metrics.json", "task_descriptions.json")]
     metadata = {}
     if path.is_dir() and path / "episodes.jsonl" in files and path / "summary.json" in files:
         files.remove(path / "summary.json")
@@ -139,17 +160,21 @@ def read_run(path, model=None, *, task=None):
         if file.suffix == ".parquet":
             from .parquet import parquet_rows
 
-            rows = parquet_rows(file, model)
+            rows = parquet_rows(file, model, meta)
         elif model:
             raise ValueError("model filters require RoboTwin Parquet files")
         elif file.suffix in {".json", ".jsonl"}:
-            rows = _json_rows(file, task, descriptions if file.name == "eval_info.json" else {})
+            rows = _json_rows(file, task)
         else:
             raise ValueError(f"unsupported file: {file}")
+        has_metrics = file == info_file and (directory / "metrics.json").is_file()
         for source, row in rows:
             try:
                 if not isinstance(row, dict):
                     raise TypeError("expected object")
-                yield _episode(row, source, metadata)
+                episode = _episode(row, source, metadata)
+                if has_metrics and episode.conditions.get("smoke") is True:
+                    episode = replace(episode, smoke_limit=episode.conditions["max_episode_steps"])
+                yield episode
             except (KeyError, ValueError, TypeError) as e:
                 raise ValueError(f"{source}: {e}") from e

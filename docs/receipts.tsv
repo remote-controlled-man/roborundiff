@@ -1,0 +1,5 @@
+path	sha256	url
+meta/eval-0004.jsonl.gz	1a59616426df083c438315c743f191d73e36c1c8e2099d7f4d0bf6ab43af0a13	https://huggingface.co/datasets/Agent-as-Policy/agent-as-policy-sim/resolve/0286d531c69037c3a23f25784cc010a58eb20375/robotwin/meta/eval-0004.jsonl.gz
+meta/eval-0007.jsonl.gz	04e5c7acee147555cbda1927eb4176be7c257bb1003ef606c8cc4bef2e2caa32	https://huggingface.co/datasets/Agent-as-Policy/agent-as-policy-sim/resolve/0286d531c69037c3a23f25784cc010a58eb20375/robotwin/meta/eval-0007.jsonl.gz
+meta/eval-0009.jsonl.gz	a5310b8b3139c02237f807a270a957fde80963554e701b3dce437103f746cb95	https://huggingface.co/datasets/Agent-as-Policy/agent-as-policy-sim/resolve/0286d531c69037c3a23f25784cc010a58eb20375/robotwin/meta/eval-0009.jsonl.gz
+meta/eval-0012.jsonl.gz	a6d7cbbd6481c9396dc65fc8e58e1e33486ac8b6112b8c678915366de5d6d467	https://huggingface.co/datasets/Agent-as-Policy/agent-as-policy-sim/resolve/0286d531c69037c3a23f25784cc010a58eb20375/robotwin/meta/eval-0012.jsonl.gz

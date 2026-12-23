@@ -83,6 +83,18 @@ def check(root, output):
         },
     )
     test.assertEqual(
+        robot["summary"]["claim_loss_reasons"],
+        {"benchmark_success": 29, "step_limit": 2, "context_cap": 7, "unexplained": 0},
+    )
+    test.assertEqual(
+        {
+            json.loads(p["case_id"].split("/", 1)[1])[0]
+            for p in robot["pairs"]
+            if "missing_receipt" in p["flags"]
+        },
+        {"lift_pot-randomized-015", "stack_bowls_three-clean-015"},
+    )
+    test.assertEqual(
         {
             json.loads(p["case_id"].split("/", 1)[1])[0]
             for p in robot["pairs"]

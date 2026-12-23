@@ -1,6 +1,7 @@
 """Translate evaluator evidence to portable rows. Never infer an ID from file order."""
 
 import json
+import math
 
 
 def _key(prefix, *parts):
@@ -94,3 +95,65 @@ def _episodes(metrics, prefix, scope, summary):
     ):
         raise ValueError(f"{prefix}successes disagrees with per_episode")
     _counts(summary, prefix, len(episodes), sum(outcomes))
+
+
+def lerobot_directory(info, path, task):
+    metrics_path = path.with_name("metrics.json")
+    desc_path = path.with_name("task_descriptions.json")
+    metrics = (
+        _object(json.loads(metrics_path.read_text(encoding="utf-8")), metrics_path.name)
+        if metrics_path.exists()
+        else {}
+    )
+    desc = (
+        _object(json.loads(desc_path.read_text(encoding="utf-8")), desc_path.name)
+        if desc_path.exists()
+        else metrics.get("task_descriptions", {})
+    )
+    metadata = {
+        k: metrics[k]
+        for k in (
+            "smoke",
+            "max_episode_steps",
+            "policy_revision",
+            "sim_tag",
+            "commit",
+            "env",
+            "policy",
+            "task",
+        )
+        if metrics.get(k) is not None
+    }
+    if metrics_path.exists():
+        cap = metrics.get("max_episode_steps")
+        if (cap is not None and (type(cap) is not int or cap <= 0)) or metrics.get("smoke") is not (
+            cap is not None
+        ):
+            raise ValueError("metrics.json: smoke and max_episode_steps disagree or are invalid")
+        for k, v in metadata.items():
+            if k not in ("smoke", "max_episode_steps"):
+                _text(v, "metrics.json " + k)
+        if (
+            "task_descriptions" in metrics
+            and _object(metrics["task_descriptions"], "metrics.json task_descriptions") != desc
+        ):
+            raise ValueError("metrics.json: inconsistent task descriptions")
+        if "per_task" not in info and "task" in metadata:
+            if task and task != metadata["task"]:
+                raise ValueError("metrics.json: different task from --task")
+            task = metadata["task"]
+    total = wins = 0
+    for source, row in lerobot(info, path.name, task, desc):
+        total += 1
+        wins += row["success"]
+        row.setdefault("conditions", {}).update(metadata)
+        yield source, row
+    _counts(metrics, "metrics.json", total, wins)
+    if "pc_success" in metrics:
+        pc = metrics["pc_success"]
+        if (
+            type(pc) not in (int, float)
+            or not 0 <= pc <= 100
+            or not math.isclose(pc, 100 * wins / total, abs_tol=0.005)
+        ):
+            raise ValueError("metrics.json: pc_success disagrees with per_episode")

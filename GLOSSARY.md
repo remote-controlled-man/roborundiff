@@ -21,3 +21,12 @@ A candidate conflict after a failed baseline with no explicit claim. The candida
 
 **Claim loss**
 A case with an explicit baseline claim and no explicit candidate claim. This is a loss of evidence even if the task improved or another case gained a claim.
+
+**Assessment receipt**
+An acknowledgment of a specific agent verdict and observation. The task evaluator determines whether the task actually succeeded.
+
+**Benchmark termination**
+The benchmark ends a task before the agent supplies a verdict. A successful benchmark termination can leave a run without a final claim.
+
+**Smoke evaluation**
+A short run that checks whether the evaluation pipeline works. Its outcomes cannot establish policy performance.

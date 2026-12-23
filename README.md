@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/mark.svg" width="38" height="38" align="absmiddle" alt=""> RoboRunDiff</h1>
 
 <p align="center"><strong>Regression testing for robot agents</strong><br>
-An offline CLI that compares evaluation logs and flags regressions and false success claims.</p>
+Check one robot evaluation for false success claims or compare two runs for regressions. Works offline.</p>
 
 <p align="center">
   <a href="https://github.com/remote-controlled-man/roborundiff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/remote-controlled-man/roborundiff?color=0d7668&amp;label=release"></a>
@@ -46,7 +46,9 @@ On a remote machine, copy `roborundiff-report/` and open `index.html` locally. F
 
 ## Check your own runs
 
-Keep a reviewed baseline. After changing the policy, prompt or controller, rerun the same scenarios with your evaluator. Pass **baseline first, candidate second**.
+**Have one run?** Start with `roborundiff check runs/candidate`. For a LeRobot CI directory, leave `metrics.json` next to `eval_info.json`. RoboRunDiff recognizes a capped smoke test and keeps it out of policy comparisons. A confirmed false success returns **1**. A missing evaluator outcome returns **2**.
+
+**Comparing a change?** Keep a reviewed baseline. After changing the policy, prompt or controller, rerun the same scenarios with your evaluator. Pass **baseline first, candidate second**.
 
 ```bash
 roborundiff check runs/baseline runs/candidate --expect 10
@@ -56,9 +58,9 @@ roborundiff check runs/baseline runs/candidate --expect 10
 
 | Input | How to compare |
 | --- | --- |
-| [LeRobot](docs/workflows.md#lerobot) | Pass `eval_info.json` files with per-episode seeds, or directories to include task instructions. For anonymous logs, verify the task and supply its name with `--task`. |
+| [LeRobot](docs/workflows.md#lerobot) | Pass a directory with per-episode seeds. A named `eval_info.json` also reads adjacent task descriptions and CI metrics. For anonymous logs, verify the task and supply its name with `--task`. |
 | [JSON or JSONL](docs/formats.md#portable-episode-format) | Log a stable `case_id` and the evaluator's boolean `success`. Add `claim` only for explicit agent verdicts. |
-| [RoboTwin, LIBERO Imitation Study, Inkling](docs/formats.md#native-inputs) | Pass supported shards. RoboTwin Parquet needs DuckDB and both model selectors. |
+| [RoboTwin, LIBERO Imitation Study, Inkling](docs/formats.md#native-inputs) | Pass supported shards. For RoboTwin install `roborundiff[parquet]`. Use `--model` for one run and both model selectors for a comparison. |
 | [OpenPI](docs/workflows.md#openpi), [upstream LIBERO](docs/workflows.md#libero), [RobotUse](docs/workflows.md#robotuse) | [Experimental exporters](examples/) have fixture tests. Verification with complete paired runs is pending. |
 
 ### One success each. What broke?
@@ -87,7 +89,7 @@ The cup improved. The drawer regressed and the agent still claimed success. Both
 
 ## Use it in code review
 
-**Did the agent change, or did the logs change?** In v0.2.1, claim coverage shows how many matched cases have an explicit verdict on each side. `Both` counts cases with verdicts in both runs. With no candidate claims, the report says `not assessable`.
+**Did the agent change, or did the logs change?** Claim coverage shows how many matched cases have an explicit verdict on each side. `Both` counts cases with verdicts in both runs. With no candidate claims, the report says `not assessable`.
 
 | What happened on one case | Finding | `check` |
 | --- | --- | --- |
@@ -96,6 +98,12 @@ The cup improved. The drawer regressed and the agent still claimed success. Both
 | The baseline had an explicit claim. The candidate omitted it or reported `unknown`. | Claim loss | 1 |
 
 A task regression also returns **1**. With no blocking findings, `check` returns **0**. Invalid input, incomplete pairing, an unexpected count or an I/O error take precedence and return **2**.
+
+### What changed in 0.3.0?
+
+[38 RoboTwin cases lost a verdict](docs/evidence.md#where-did-the-claims-go). In 29 the benchmark stopped on success. Seven hit the context cap and two ran out of steps. The default check still flags all 38. Use `roborundiff check runs/baseline runs/candidate --integrity` to keep these endings visible as advisories. Regressions, new conflicts and unexplained losses still block. [Policy details](docs/workflows.md#claim-coverage)
+
+**A tool request can be missing its return value.** For [one shake-bottle episode](docs/evidence.md#the-missing-receipt), the Parquet trace ended at event 28 with an empty response. With `--meta`, RoboRunDiff found the matching acknowledgment for observation `o16`. The agent reported success. The evaluator recorded failure.
 
 Use `check --markdown` for a [GitHub Actions summary](docs/workflows.md#github-actions). For noisy policies, keep findings advisory while blocking invalid comparisons. To inspect the example above, save the full report and open it locally.
 

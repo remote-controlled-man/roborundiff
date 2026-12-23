@@ -11,6 +11,12 @@ Run the project's own evaluator first. Keep one reviewed reference outside the w
 
 The experiments below ship with the source checkout. They need real paired artifacts from the corresponding revisions before promotion to native readers. Use a separate Python 3.11+ environment for RoboRunDiff. No training libraries, models or simulators run inside the comparison.
 
+## Check a single run
+
+Run `roborundiff check runs/candidate --expect 10` right after evaluation. Omit the count if the plan is open-ended. Add `--markdown` for a job summary. One run has no baseline, so every confirmed false success is a finding (exit 1). A failed task alone is not a regression. Missing claims, unknown verdicts, cap endings and missing assessment receipts remain visible. Missing or invalid evaluator results, empty inputs, duplicate identities and count mismatches return 2. The summary shows up to ten conflicting episodes and three examples per receipt status.
+
+For a single RoboTwin model, install `python -m pip install 'roborundiff[parquet]'` and supply `--model`. Add `--meta PATH` to recover empty receipts from the matching local shards. [Reproduce the shake-bottle case](evidence.md#the-missing-receipt).
+
 ## Daily loop
 
 1. Pin task selection, seed, initial states, reset mode, environment and evaluator revisions, control mode and budgets. Record the policy version and intentional change. Retain the raw inputs privately.
@@ -26,6 +32,16 @@ roborundiff check runs/reference runs/candidate --expect 10
 `check` returns **0** for full observed overlap without regressions, new conflicts or claim loss, **1** for any of these findings and **2** for invalid evidence, mismatched coverage, an unexpected count or an I/O error. A gain cannot cancel a regression. A first observed or persistent conflict, changed condition or call-budget overrun alone is advisory. `--expect` checks cardinality. Replacing the same case on both sides with another case still requires an independent case list to detect.
 
 ## Claim coverage
+
+For a paired review, `roborundiff check runs/reference runs/candidate --integrity` keeps raw loss counts but only blocks unexplained losses, regressions and new conflicts. The default remains strict. In a saved comparison use `--fail-on unexplained-claim-loss` instead of `--fail-on claim-loss` to select the narrower loss gate.
+
+| Candidate without a claim | Integrity mode |
+| --- | --- |
+| Independent success with `ended_by=benchmark_end` and `end_reason=success` | Advisory |
+| Evaluator failure with `end_reason=context_cap` or `step_limit` | Advisory, inspect the budget |
+| Unknown verdict, unverified terminal assessment or other missing claim | A lost explicit verdict blocks |
+
+The classifications explain how the run ended. They cannot establish the cause of missing telemetry. A regression still blocks even if the candidate hit a cap. Use the default if a final verdict is required on every case.
 
 Read the counts before comparing conflicts. For example, `Claim coverage 47/300 → 32/300 · Both 9/300` means only nine cases have explicit agent verdicts in both runs. On 38 cases an existing verdict disappeared. The net decrease of 15 hides 23 newly recorded claims on other cases. [RoboTwin evidence](evidence.md#can-an-agent-report-success-when-the-robot-failed)
 
@@ -43,6 +59,8 @@ For the 0.2.0 finding policy, select regression, new-conflict and first-observed
 
 ## LeRobot
 
+Since 0.3.0 both a directory and a file named `eval_info.json` read adjacent `metrics.json` and `task_descriptions.json`. The [CI metrics writer](https://github.com/huggingface/lerobot/blob/main/scripts/ci/parse_eval_metrics.py#L129-L151) records checkpoint revision, simulator tag, commit and step cap. A [smoke evaluation](https://github.com/huggingface/lerobot/blob/main/docs/source/adding_benchmarks.mdx#L139-L146) checks the pipeline. Inspect it with a one-run check. A paired comparison involving smoke data returns 2 before calculating policy differences. Our replay used public PushT episodes with constructed CI metadata.
+
 [Training](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/src/lerobot/scripts/lerobot_train.py#L970-L1008) can log periodic metrics. The [standalone evaluator](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/src/lerobot/scripts/lerobot_eval.py#L975-L987) writes per-run JSON. Keep it alongside the [CI artifacts](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/.github/workflows/benchmark_run.yml#L122-L139) before the [metrics parser](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/scripts/ci/parse_eval_metrics.py#L62-L77) reduces the result to aggregate values.
 
 For a short LIBERO run in an already configured LeRobot environment, use a fixed task and a single batch per task. Set `POLICY` and a fresh `OUT` for each run. The flags follow the [upstream evaluation guide](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/docs/source/libero.mdx#L139-L147).
@@ -56,7 +74,7 @@ lerobot-eval --policy.path="$POLICY" --output_dir="$OUT" \
 roborundiff check runs/reference runs/candidate --expect 2
 ```
 
-Tasks can finish [out of order](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/src/lerobot/scripts/lerobot_eval.py#L1231-L1244). The multi-task reader pairs recorded task group, task ID, episode index and seed. The adjacent description file supplies instructions when comparing directories. A matching instruction says nothing about reset equivalence. LIBERO’s [initial-state selection](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/src/lerobot/sim/integrations/libero.py#L375-L382) depends on the sub-environment and reset stride. Missing seeds and success-only arrays are insufficient. For older single-task files verify task identity externally and supply `--task`.
+Tasks can finish [out of order](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/src/lerobot/scripts/lerobot_eval.py#L1231-L1244). The multi-task reader pairs recorded task group, task ID, episode index and seed. The adjacent description file supplies instructions for named evaluation files and directories. A matching instruction says nothing about reset equivalence. LIBERO’s [initial-state selection](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/src/lerobot/sim/integrations/libero.py#L375-L382) depends on the sub-environment and reset stride. Missing seeds and success-only arrays are insufficient. If a single-task file has no task name in the metrics, verify task identity externally and supply `--task`.
 
 ## Replay PushT
 

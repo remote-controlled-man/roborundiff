@@ -32,6 +32,16 @@ def _findings(s):
         )
     if s["claim_losses"]:
         parts.append(count(s["claim_losses"], "claim loss", "es"))
+        reasons = s["claim_loss_reasons"]
+        for key, n in reasons.items():
+            if n:
+                suffix = {"unexplained": "", "benchmark_success": "es"}.get(key, "s")
+                parts.append(count(n, key.replace("_", " "), suffix))
+    for side in ("baseline", "candidate"):
+        for status, label in (("missing", "unverified"), ("recovered", "recovered")):
+            n = s[f"{side}_{status}_receipts"]
+            if n:
+                parts.append(count(n, f"{label} {side} receipt"))
     return " · ".join(parts)
 
 
@@ -41,6 +51,51 @@ def _coverage(s):
         f"Claim coverage {s['baseline_claims']}/{n} → {s['candidate_claims']}/{n}"
         f" · Both {s['both_claims']}/{n}"
     )
+
+
+def single_review(result, markdown):
+    n = result["episodes"]
+    claims = result["claims"]
+    conflicts = result["conflicts"]
+    title = f"Single run · {n} episode" + ("" if n == 1 else "s")
+    outcome = f"Evaluator outcomes {n}/{n} · {result['successes']} success" + (
+        "" if result["successes"] == 1 else "es"
+    )
+    if result["smoke_limit"] is not None:
+        outcome = f"LeRobot smoke test · {result['smoke_limit']} step cap · pipeline check only"
+    lines = [
+        ("## RoboRunDiff · " if markdown else "") + title,
+        outcome,
+        f"Claim coverage {claims}/{n} · {result['unknown']} unknown",
+    ]
+    lines.append(
+        f"Initial state recorded {result['starts']}/{n}"
+        + (" · verify resets" if result["starts"] < n else "")
+    )
+    for key, num in result["limits"].items():
+        if num:
+            lines.append(f"{num} {key.replace('_', ' ')}" + ("" if num == 1 else "s"))
+    if claims:
+        lines.append(f"{len(conflicts)} claim conflict" + ("" if len(conflicts) == 1 else "s"))
+    else:
+        lines.append("Claim conflicts not assessable")
+    for status, label in (("missing", "unverified"), ("recovered", "recovered")):
+        rows = result[status]
+        if rows:
+            if status == "missing":
+                lines.append(
+                    "Check the final assessment and supply local --meta files for empty receipts."
+                )
+            lines.append(f"{len(rows)} {label} receipt" + ("" if len(rows) == 1 else "s"))
+            for row in rows[:3]:
+                lines.append(f"{_code(row.case_id)} · {_code(row.source)}")
+    if len(conflicts) > 10:
+        lines.append(f"Showing 10 of {len(conflicts)} conflicting episodes")
+    for row in sorted(conflicts, key=lambda r: r.receipt != "recovered")[:10]:
+        lines.append(
+            f"Claimed success despite failure · {_code(row.case_id)} · {_code(row.source)}"
+        )
+    return ("\n\n" if markdown else "\n").join(lines)
 
 
 def markdown_error(error):
@@ -122,6 +177,8 @@ def markdown(data, saved=True):
         ]
         for p in flagged[:10]:
             flags = ", ".join(flag.replace("_", " ") for flag in p["flags"])
+            if p["claim_loss_reason"]:
+                flags += " (" + p["claim_loss_reason"].replace("_", " ") + ")"
             if p["different_fields"]:
                 flags += " (" + ", ".join(map(_code, p["different_fields"])) + ")"
             lines.append(

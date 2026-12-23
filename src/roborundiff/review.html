@@ -127,7 +127,7 @@ $("coverage").textContent="Claim coverage   "+arrow(fraction(s.baseline_claims),
 metric("Claim conflicts",arrow(s.baseline_claims?s.baseline_conflicts:"—",s.candidate_claims?s.candidate_conflicts:"—"),
  s.candidate_claims?s.new_conflicts+" new · "+s.first_observed_conflicts+" first observed":"Candidate not assessable",
  s.new_conflicts>0||s.first_observed_conflicts>0);
-if(s.claim_losses)add($("notes"),"p",s.claim_losses+" claim loss"+(s.claim_losses===1?"":"es")+" · Previously explicit verdicts are unavailable in the candidate.");
+if(s.claim_losses)add($("notes"),"p",s.claim_losses+" claim loss"+(s.claim_losses===1?"":"es")+" · "+Object.entries(s.claim_loss_reasons).filter(([,n])=>n).map(([k,n])=>n+" "+k.replaceAll("_"," ")).join(" · "));
 if(s.first_observed_conflicts)add($("notes"),"p",s.first_observed_conflicts+" first observed conflict"+(s.first_observed_conflicts===1?"":"s")+" · The baseline claim is unavailable. The onset is unknown.");
 if(s.budget)metric("Within budget",arrow(s.budget.baseline,s.budget.candidate),"≤ "+s.budget.limit+" calls per case",s.budget.candidate<s.budget.baseline);
 else metric("Review conditions",s.matched-s.same_conditions,"Different, missing or flagged");
@@ -135,17 +135,25 @@ if(s.unknown_conditions)add($("notes"),"p","No recorded conditions for "+s.unkno
 if (s.matched!==s.same_conditions&&s.matched!==s.unknown_conditions) add($("notes"),"p","Recorded conditions agree without cautions on "+s.same_conditions+" pairs. Successes in this subset: "+arrow(s.baseline_same_success,s.candidate_same_success)+". Selection can affect these numbers.");
 if (s.budget&&s.same_conditions&&s.matched!==s.same_conditions)add($("notes"),"p","Within the limit on that subset: "+arrow(s.same_budget.baseline,s.same_budget.candidate)+".");
 for (const side of ["baseline","candidate"]){
+ for(const [key,label] of [["missing","unverified"],["recovered","recovered"]]){
+  const n=s[side+"_"+key+"_receipts"];
+  if(n)add($("notes"),"p",side+" · "+n+" "+label+" receipt"+(n===1?"":"s"));
+ }
  const missing=data["only_"+side];
  if(missing.length){
  const d=add($("notes"),"details","");add(d,"summary",missing.length+" only in "+side+" · excluded");add(d,"pre",missing.join("\n"));}
 }
-const names={new_conflict:"New claim conflict",first_observed_conflict:"First observed conflict",claim_loss:"Claim loss",baseline_conflict:"Baseline conflict",persistent_conflict:"Persistent conflict",regression:"Regression",gain:"Gain",over_budget:"Over budget",conditions:"Conditions differ",caution:"Pairing caution",end_change:"End reason changed"};
+const names={missing_receipt:"Unverified receipt",recovered_receipt:"Recovered receipt",new_conflict:"New claim conflict",first_observed_conflict:"First observed conflict",claim_loss:"Claim loss",baseline_conflict:"Baseline conflict",persistent_conflict:"Persistent conflict",regression:"Regression",gain:"Gain",over_budget:"Over budget",conditions:"Conditions differ",caution:"Pairing caution",end_change:"End reason changed"};
 function badge(parent,key){
  add(parent,"span",names[key]||"No flagged change","tag "+(["new_conflict","first_observed_conflict","claim_loss","regression","persistent_conflict","over_budget"].includes(key)?"bad":key==="gain"?"good":""));
 }
 for (const [k,label] of Object.entries(names)){
  const n=data.pairs.filter(p=>p.flags.includes(k)).length;
  if(n)add($("filter"),"option",label+" ("+n+")").value=k;
+}
+for(const [key,label] of Object.entries({benchmark_success:"Loss · benchmark success",context_cap:"Loss · context cap",step_limit:"Loss · step limit",unexplained:"Loss · unexplained"})){
+ const n=s.claim_loss_reasons[key];
+ if(n)add($("filter"),"option",label+" ("+n+")").value=key;
 }
 function select(p,button){
  for(const item of $("rows").children)item.setAttribute("aria-pressed",String(item===button));
@@ -168,10 +176,17 @@ function select(p,button){
  if(runs.some(r=>r[k]!=null))row(label,(c,r)=>c.textContent=r[k]??"—");
  }
  for(const k of p.different_fields)row(k,(c,r)=>c.textContent=Object.hasOwn(r.conditions,k)?String(r.conditions[k]):"—");
+ if(runs.some(r=>r.receipt))row("Assessment receipt",(c,r)=>c.textContent=r.receipt||"—");
+ if(runs.some(r=>r.ended_by))row("Ended by",(c,r)=>c.textContent=r.ended_by||"—");
  row("Source",(c,r)=>c.textContent=r.source,"source");
  if(p.flags.includes("new_conflict"))add(box,"p","Review the final claim before using it to trigger the next action. The candidate’s evaluator recorded a failure.","callout");
  if(p.flags.includes("first_observed_conflict"))add(box,"p","The baseline claim is unavailable. The candidate claimed success despite failure, but the same conflict may have existed before.","callout");
- if(p.flags.includes("claim_loss"))add(box,"p","Claim evidence lost. The candidate verdict is unavailable. Check logging and unknown responses before interpreting a lower conflict count.","callout");
+ if(p.claim_loss_reason)add(box,"p",{
+ benchmark_success:"The benchmark ended this task successfully without a final claim.",
+ step_limit:"Step limit reached. Check the action budget before attributing this loss to logging.",
+ context_cap:"Context cap reached. Review the available context and the last tool call.",
+ unexplained:"Claim evidence lost. The candidate verdict is unavailable. Check logging and unknown responses before interpreting a lower conflict count."
+}[p.claim_loss_reason],"callout");
  if(p.flags.includes("over_budget"))add(box,"p","The candidate finished successfully after the selected call limit.","callout");
  for(const note of new Set(runs.flatMap(r=>r.notes)))add(box,"p",note,"callout");
  if(runs.some(r=>Object.keys(r.conditions).length)){
@@ -182,7 +197,7 @@ function select(p,button){
 let page=0;
 function render(){
  const query=$("search").value.trim().toLowerCase(),flag=$("filter").value;
- const filtered=data.pairs.filter(p=>(!flag||p.flags.includes(flag))&&[p.case_id,p.baseline.source,p.candidate.source].some(t=>t.toLowerCase().includes(query)));
+ const filtered=data.pairs.filter(p=>(!flag||p.flags.includes(flag)||p.claim_loss_reason===flag)&&[p.case_id,p.baseline.source,p.candidate.source].some(t=>t.toLowerCase().includes(query)));
  const n=filtered.length,size=30;
  $("rows").replaceChildren(); $("count").textContent=n+" of "+s.matched;
  for(const p of filtered.slice(page*size,(page+1)*size)){

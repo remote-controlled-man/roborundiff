@@ -14,6 +14,26 @@ class Episode:
     model_calls: int | None = None
     conditions: dict = field(default_factory=dict)
     notes: tuple[str, ...] = ()
+    ended_by: str | None = None
+    receipt: str | None = None
+    initial_state: str | int | None = None
+    smoke_limit: int | None = None
+
+    def record(self):
+        data = asdict(self)
+        for name in ("ended_by", "receipt", "initial_state", "smoke_limit"):
+            if data[name] is None:
+                del data[name]
+        return data
+
+    def loss_reason(self):
+        if self.claim == "unknown" or self.receipt == "missing":
+            return "unexplained"
+        if self.success and self.ended_by == "benchmark_end" and self.end_reason == "success":
+            return "benchmark_success"
+        if not self.success and self.end_reason in ("context_cap", "step_limit"):
+            return self.end_reason
+        return "unexplained"
 
     @property
     def has_claim(self):
@@ -35,8 +55,31 @@ def _index(rows, side):
     return result
 
 
+def inspect_run(episodes):
+    rows = list(_index(episodes, "run").values())
+    if not rows:
+        raise ValueError("empty evaluation")
+    return {
+        "episodes": len(rows),
+        "starts": sum(r.initial_state is not None for r in rows),
+        "limits": {
+            reason: sum(r.end_reason == reason for r in rows)
+            for reason in ("context_cap", "step_limit")
+        },
+        "smoke_limit": next((r.smoke_limit for r in rows if r.smoke_limit is not None), None),
+        "successes": sum(r.success for r in rows),
+        "claims": sum(r.has_claim for r in rows),
+        "unknown": sum(r.claim == "unknown" for r in rows),
+        "conflicts": [r for r in rows if r.conflict],
+        "missing": [r for r in rows if r.receipt == "missing"],
+        "recovered": [r for r in rows if r.receipt == "recovered"],
+    }
+
+
 def compare(baseline, candidate, max_calls=None):
     left, right = _index(baseline, "baseline"), _index(candidate, "candidate")
+    if any(r.smoke_limit is not None for side in (left, right) for r in side.values()):
+        raise ValueError("LeRobot smoke runs only check the pipeline. Use check RUN alone")
     common = sorted(left.keys() & right.keys())
     if not common:
         if not left or not right:
@@ -69,6 +112,9 @@ def compare(baseline, candidate, max_calls=None):
         )
         if fields:
             flags.append("conditions")
+        for status in ("missing", "recovered"):
+            if status in (a.receipt, b.receipt):
+                flags.append(status + "_receipt")
         if a.notes or b.notes:
             flags.append("caution")
         if a.end_reason != b.end_reason:
@@ -81,8 +127,9 @@ def compare(baseline, candidate, max_calls=None):
         pairs.append(
             {
                 "case_id": a.case_id,
-                "baseline": asdict(a),
-                "candidate": asdict(b),
+                "baseline": a.record(),
+                "candidate": b.record(),
+                "claim_loss_reason": b.loss_reason() if "claim_loss" in flags else None,
                 "flags": flags,
                 "different_fields": fields,
             }
@@ -94,6 +141,11 @@ def compare(baseline, candidate, max_calls=None):
         "new_conflicts": sum("new_conflict" in p["flags"] for p in pairs),
         "first_observed_conflicts": sum("first_observed_conflict" in p["flags"] for p in pairs),
     }
+    summary["claim_loss_reasons"] = {
+        reason: sum(p["claim_loss_reason"] == reason for p in pairs)
+        for reason in ("benchmark_success", "step_limit", "context_cap", "unexplained")
+    }
+    summary["unexplained_claim_losses"] = summary["claim_loss_reasons"]["unexplained"]
     summary["unknown_conditions"] = sum(
         not p["baseline"]["conditions"] and not p["candidate"]["conditions"] for p in pairs
     )
@@ -105,6 +157,8 @@ def compare(baseline, candidate, max_calls=None):
     summary.update(gains=sum("gain" in p["flags"] for p in pairs), same_conditions=len(same))
     summary["both_claims"] = sum(left[k].has_claim and right[k].has_claim for k in common)
     for side, index in (("baseline", left), ("candidate", right)):
+        for status in ("missing", "recovered"):
+            summary[f"{side}_{status}_receipts"] = sum(index[k].receipt == status for k in common)
         summary[f"{side}_claims"] = sum(index[k].has_claim for k in common)
         summary[f"{side}_success"] = sum(p[side]["success"] for p in pairs)
         summary[f"{side}_same_success"] = sum(p[side]["success"] for p in same)
