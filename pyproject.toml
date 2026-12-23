@@ -4,17 +4,17 @@ build-backend = "uv_build"
 
 [project]
 name = "roborundiff"
-version = "0.1.0"
-description = "Offline regression testing for robot agents. Compare two evaluation runs, catch false success claims and find regressions hidden by unchanged success rates."
-readme = "README.md"
+version = "0.2.0"
+description = "Offline robot agent regression testing. Compare LeRobot and other evaluation logs by episode and catch false success claims in CI."
+readme = "docs/package.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-keywords = ["robotics", "robot-agents", "regression-testing", "robotwin", "libero", "embodied-ai"]
+keywords = ["robotics", "robot-agents", "regression-testing", "lerobot", "robotwin", "libero", "embodied-ai"]
 
 [project.urls]
 Repository = "https://github.com/remote-controlled-man/roborundiff"
-Documentation = "https://github.com/remote-controlled-man/roborundiff/blob/main/docs/formats.md"
+Documentation = "https://github.com/remote-controlled-man/roborundiff/blob/main/docs/workflows.md"
 Issues = "https://github.com/remote-controlled-man/roborundiff/issues"
 
 [project.optional-dependencies]
@@ -27,4 +27,4 @@ roborundiff = "roborundiff.cli:main"
 line-length = 100
 
 [tool.uv.build-backend]
-source-include = ["docs/**", "tests/*.py", "README.zh-CN.md"]
+source-include = ["README.md", "docs/**", "examples/*.py", "tests/*.py", "README.zh-CN.md"]

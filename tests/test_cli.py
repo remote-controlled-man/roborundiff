@@ -94,3 +94,92 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(
             self.invoke("diff", a, b, "--fail-on", "new-conflict", "--out", partial).returncode, 2
         )
+
+    def test_check_repeats_without_writing_and_explains_flat_scores(self):
+        a, b = self.root / "a.jsonl", self.root / "b.jsonl"
+        for path, wins in [(a, "pick"), (b, "place")]:
+            path.write_text(
+                "\n".join(
+                    json.dumps({"case_id": k, "success": k == wins}) for k in ("place", "pick")
+                )
+            )
+        for _ in range(2):
+            p = self.invoke("check", a, b)
+            self.assertEqual(p.returncode, 1, p.stderr)
+            self.assertIn("2 paired", p.stdout)
+            self.assertIn("1 regression ·", p.stdout)
+            self.assertIn("1 gain ·", p.stdout)
+            self.assertIn("pick", p.stdout)
+            self.assertIn("b.jsonl:2", p.stdout)
+            self.assertIn("conditions", p.stdout)
+        self.assertEqual(self.invoke("check", a, a).returncode, 0)
+        self.assertEqual(set(self.root.iterdir()), {a, b})
+
+    def test_summary_priority(self):
+        a, b = self.root / "a.json", self.root / "b.json"
+        rows = [{"case_id": str(i), "success": False, "claim": "failure"} for i in range(12)]
+        a.write_text(json.dumps(rows))
+        b.write_text(
+            json.dumps(
+                [dict(r, success=True) for r in rows[:-1]] + [dict(rows[-1], claim="success")]
+            )
+        )
+        p = self.invoke("check", a, b, "--markdown")
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("failed · claim success", p.stdout)
+        self.assertIn("Showing 10 of 12", p.stdout)
+        self.assertNotIn("report.json", p.stdout)
+        a.write_text(json.dumps(rows[1:]))
+        p = self.invoke("check", a, b, "--markdown")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("only in candidate", p.stdout)
+        self.assertNotIn("report.md", p.stderr)
+        p = self.invoke("check", a, b)
+        self.assertIn("only in candidate", p.stdout)
+
+    def test_anonymous_lerobot(self):
+        a, b = self.root / "a.json", self.root / "b.json"
+        episode = {"episode_ix": 0, "seed": 1000, "success": True}
+        a.write_text(json.dumps({"per_episode": [episode]}))
+        b.write_text(json.dumps({"per_episode": [dict(episode, seed=100000)]}))
+        self.assertIn("--task", self.invoke("check", a, b).stderr)
+        p = self.invoke("check", a, b, "--task", "pusht")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("no shared case IDs", p.stderr)
+        self.assertIn("seed", p.stderr)
+        self.assertIn("100000", p.stderr)
+        b.write_text(json.dumps({"per_episode": [dict(episode, success=False)]}))
+        p = self.invoke("check", a, b, "--task", "pusht")
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("pusht", p.stdout)
+        self.assertIn("b.json:per_episode[0]", p.stdout)
+
+    def test_expected_count(self):
+        path = self.root / "one.json"
+        path.write_text('[{"case_id":"a","success":true}]')
+        p = self.invoke("check", path, path, "--expect", "2", "--markdown")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("expected 2", p.stdout)
+        self.assertIn("1 paired", p.stdout)
+        self.assertEqual(self.invoke("check", path, path, "--expect", "1").returncode, 0)
+        self.assertIn("expected 2", self.invoke("check", path, path, "--expect", "2").stderr)
+
+    def test_invalid_markdown(self):
+        path = self.root / "bad.json"
+        path.write_text('[{"case_id":"<b>","success":true},{"case_id":"<b>","success":true}]')
+        p = self.invoke("check", path, path, "--markdown")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("duplicate", p.stdout)
+        self.assertNotIn("<b>", p.stdout)
+        self.assertIn("duplicate", p.stderr)
+
+    def test_missing_claim_visibility(self):
+        a, b = self.root / "one.json", self.root / "two.json"
+        a.write_text('[{"case_id":"a","success":true,"claim":"success"}]')
+        b.write_text('[{"case_id":"a","success":false}]')
+        p = self.invoke("check", a, b)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("Explicit claims 1 → 0", p.stdout)
+        self.assertIn("1 regression ·", p.stdout)
+        self.assertIn("No recorded conditions", p.stdout)
+        self.assertIn("1 regression ·", self.invoke("check", a, b, "--markdown").stdout)

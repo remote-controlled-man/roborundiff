@@ -1,0 +1,150 @@
+# Check robot evaluations after a code change
+
+Run the project's own evaluator first. Keep one reviewed reference outside the working directory. Compare a fresh candidate against it each time the policy, prompt, controller, reset logic or evaluator changes. A useful first suite includes a stable success, a known failure and a previously fixed case. Choose a size your team will actually rerun.
+
+| Evaluation | Keep | Integration | Evidence here |
+| --- | --- | --- | --- |
+| LeRobot | `eval_info.json`, optional `task_descriptions.json` | Direct `check` or `diff` | [Two public PushT comparisons](#replay-pusht), multi-task contract tests |
+| OpenPI with LIBERO | One client log and its seed per run | [Experimental exporter](#openpi) | Tests based on the client source |
+| Upstream LIBERO | Final vector outcomes and selected initial states | [Experimental save hook](#libero) | Synthetic vector tests |
+| RobotUse | Each episode's summary and verifier | [Experimental exporter](#robotuse) | Tests based on runtime and controller sources |
+
+The experiments below ship with the source checkout. They need real paired artifacts from the corresponding revisions before promotion to native readers. Use a separate Python 3.11+ environment for RoboRunDiff. No training libraries, models or simulators run inside the comparison.
+
+## Daily loop
+
+1. Pin task selection, seed, initial states, reset mode, environment and evaluator revisions, control mode and budgets. Record the policy version and intentional change. Retain the raw inputs privately.
+2. On a small change, rerun the same short suite. Compare **reference first**. Use the count you planned before the evaluation. Example for ten cases in prepared directories with only supported files.
+
+```bash
+roborundiff check runs/reference runs/candidate --expect 10
+```
+
+3. If a case changed, go to the two source locations. For all cases run `roborundiff diff runs/reference runs/candidate --out review-42` and open `review-42/index.html`. Look at changed conditions, missing claims and unpaired IDs before attributing a change to the policy.
+4. Rerun unstable cases together with an unchanged control. Use the full benchmark and repeated seeds for performance decisions. Promote a new baseline through review and keep the old one available.
+
+`check` returns **0** for full observed overlap without regressions or new conflicts, **1** for either finding and **2** for invalid evidence, mismatched coverage, an unexpected count or an I/O error. A gain cannot cancel a regression. A persistent conflict, changed condition, unavailable claim or call-budget overrun is advisory. `--expect` checks cardinality. Replacing the same case on both sides with another case still requires an independent case list to detect.
+
+## LeRobot
+
+[Training](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/src/lerobot/scripts/lerobot_train.py#L970-L1008) can log periodic metrics. The [standalone evaluator](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/src/lerobot/scripts/lerobot_eval.py#L975-L987) writes per-run JSON. Keep it alongside the [CI artifacts](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/.github/workflows/benchmark_run.yml#L122-L139) before the [metrics parser](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/scripts/ci/parse_eval_metrics.py#L62-L77) reduces the result to aggregate values.
+
+For a short LIBERO run in an already configured LeRobot environment, use a fixed task and a single batch per task. Set `POLICY` and a fresh `OUT` for each run. The flags follow the [upstream evaluation guide](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/docs/source/libero.mdx#L139-L147).
+
+```bash
+lerobot-eval --policy.path="$POLICY" --output_dir="$OUT" \
+  --env.type=libero --env.task=libero_object --env.task_ids='[0]' \
+  --env.init_states=true --seed=7 --eval.batch_size=2 --eval.n_episodes=2
+
+# After running both evaluations, in the RoboRunDiff environment
+roborundiff check runs/reference runs/candidate --expect 2
+```
+
+Tasks can finish [out of order](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/src/lerobot/scripts/lerobot_eval.py#L1231-L1244). The multi-task reader pairs recorded task group, task ID, episode index and seed. The adjacent description file supplies instructions when comparing directories. A matching instruction says nothing about reset equivalence. LIBERO’s [initial-state selection](https://github.com/huggingface/lerobot/blob/e536ac5e4b6f692a05f69b40078ea16ce2faa8fd/src/lerobot/sim/integrations/libero.py#L375-L382) depends on the sub-environment and reset stride. Missing seeds and success-only arrays are insufficient. For older single-task files verify task identity externally and supply `--task`.
+
+## Replay PushT
+
+These public files have 500 episodes each. VQ-BeT and the original Diffusion Policy evaluation share indices and seeds 100000–100499. Their recorded successes go from 285 to 321. **88 successes became failures and 124 failures became successes.** The other 197 pairs succeeded twice and 91 failed twice. These are different policies with incomplete environment metadata. The direction is chosen for illustration.
+
+The other Diffusion Policy file has the same indices and seeds 1000–1499. Its 327 successes cannot be compared episode by episode with VQ-BeT. The second check rejects all 500 apparent row matches.
+
+```bash
+data=$(mktemp -d)
+tail -n +2 docs/pusht.tsv | while read -r file digest url
+do
+  curl -fsSL --retry 2 "$url" -o "$data/$file" || exit 1
+  printf '%s  %s\n' "$digest" "$data/$file" | shasum -a 256 -c - || exit 1
+done
+
+# Expected status 1, with 500 pairs
+roborundiff check "$data/vqbet.json" "$data/diffusion.json" --task pusht --expect 500
+
+# Expected status 2, no shared case IDs
+roborundiff check "$data/vqbet.json" "$data/other-seeds.json" --task pusht
+```
+
+The [manifest](pusht.tsv) pins all three Hugging Face LeRobot files by revision and SHA-256. Source terms apply separately. The [other 3,200 pairs](evidence.md) are independent comparisons.
+
+## OpenPI
+
+OpenPI separates the [policy server and the evaluation client](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/examples/libero/README.md#L39-L63). A change in a server checkpoint, preprocessing or action chunk can affect the outcome. The [LIBERO client](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/examples/libero/main.py#L81-L103) selects `initial_states[episode_idx]` and restarts its displayed episode counter at one per task. Capture the client's stderr too. Use a fresh log and video directory on each run.
+
+```bash
+# Server environment, separate terminal
+uv run scripts/serve_policy.py --env LIBERO
+
+# Client environment. Repeat for the second policy with a new OUT.
+mkdir -p "$OUT"
+python examples/libero/main.py --seed 7 --video-out-path "$OUT/videos" > "$OUT/client.log" 2>&1
+```
+
+From the RoboRunDiff checkout, point to each captured file. Supply the actual seed for each run independently. The log omits it.
+
+```bash
+python examples/export.py openpi runs/base/client.log --seed 7 --out base.jsonl
+python examples/export.py openpi runs/next/client.log --seed 7 --out next.jsonl
+roborundiff check base.jsonl next.jsonl
+```
+
+The [exporter](../examples/export.py) expects one default-format client log with suite, repeated task, episode, success and final total. It rejects caught exceptions, missing totals, repeated ordinals and unsupported verdicts. The [writer](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/examples/libero/main.py#L160-L186) can still print a verdict after catching an exception. Video names reuse the task and outcome across trials. Keys include suite, exact task text, zero-based state index and declared seed. Verify that the task text is unique and the initial-state files are the same. Line numbers count carriage returns in progress output as line breaks.
+
+## LIBERO
+
+Upstream continual training saves [result matrices](https://github.com/Lifelong-Robot-Learning/LIBERO/blob/8f1084e3132a39270c3a13ebe37270a43ece2a01/libero/lifelong/main.py#L177-L214). The [standalone evaluator](https://github.com/Lifelong-Robot-Learning/LIBERO/blob/8f1084e3132a39270c3a13ebe37270a43ece2a01/libero/lifelong/evaluate.py#L245-L296) saves loss and success rate. Neither summary recovers which vector slot failed. RoboRunDiff never deserializes PyTorch files. The separate [LIBERO Imitation Study](evidence.md) already exports per-episode outcomes.
+
+For future runs copy [libero_export.py](../examples/libero_export.py) beside `libero/lifelong/evaluate.py` in a local checkout. Import `save_episodes` from that module. Insert this call at the same indentation as `success_rate = num_success / env_num` just before that line.
+
+```python
+from libero_export import save_episodes
+
+save_episodes(
+    save_folder,
+    suite=args.benchmark,
+    task_id=args.task_id,
+    task_file=task.bddl_file,
+    seed=cfg.seed,
+    indices=indices,
+    dones=dones,
+    max_steps=cfg.eval.max_steps,
+)
+```
+
+Run the existing evaluator with separate `--save_dir` directories. Use `roborundiff check runs/base runs/next --expect 20` for one task with the pinned evaluator's 20 slots. The helper creates one fresh JSONL file beside each stats file. Repeated initial states stay distinct through the vector slot. Each outcome is the accumulated done flag. Batch-wide steps cannot establish a per-episode completion time. Keep task ordering and state files fixed.
+
+## RobotUse
+
+The [RoboLab launcher](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc4809d678c008c724f465b/README.md#L63-L69) uses one new output directory per episode. A dry run validates configuration only. Keep the results of full tasks, whether launched directly or through the [UI wrapper](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc4809d678c008c724f465b/src/ui/runner.py#L226-L259). Compare a single directory, a UI run with an `episode/` subdirectory, or a parent containing only immediate run directories.
+
+```bash
+python examples/export.py robotuse runs/base --out base.jsonl
+python examples/export.py robotuse runs/next --out next.jsonl
+roborundiff check base.jsonl next.jsonl
+```
+
+The [runtime](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc4809d678c008c724f465b/src/runtime/episode.py#L240-L251) separates session termination from Prime's [explicit finish](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc4809d678c008c724f465b/src/backend/controller.py#L672-L675). A session can complete with a failed claim. The exporter uses `summary.json` → `orchestrator_result.status` for the claim and [`verifier.json`](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc4809d678c008c724f465b/src/runtime/episode.py#L290-L301) → `task_success` for the independent outcome. Missing claims remain unknown. A successful grasp, reward or tool call cannot substitute for task completion.
+
+Keys include environment, robot profile, task and seed. Recorded motion speed, task runner and multiview settings are conditions. Review restart history, simulator budgets and playbook versions separately. Export fails on incomplete verdicts, inconsistent summaries, partial task modes and duplicate identities. Use a fresh destination for each export and stop if the producer or exporter fails.
+
+## GitHub Actions
+
+In an existing evaluation job, install a reviewed RoboRunDiff wheel and fetch the fixed reference from a trusted artifact. Keep policy evaluation in its own environment. The comparison needs only the two result sets. Use a [job summary](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary) when case IDs, task text and file names are appropriate for everyone who can see that run. No PR write permission is needed.
+
+```yaml
+- name: Compare ten fixed robot cases
+  shell: bash
+  run: |
+    status=0
+    summary=$(roborundiff check runs/reference runs/candidate --expect 10 --markdown) || status=$?
+    printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
+    if [ "$status" -eq 1 ]; then
+      echo "Review changed episodes in the job summary"
+    else
+      exit "$status"
+    fi
+```
+
+This advisory step keeps invalid comparisons blocking. For a reviewed deterministic suite, replace the entire `if` block with `exit "$status"` to block on findings too. Avoid `continue-on-error` here because it also hides broken evaluations. Keep noisy policy comparisons advisory.
+
+## Evaluate adoption
+
+Try two consecutive changes in one team's existing PR workflow. Record time from finishing evaluation to locating a changed trial, any manual conversion, invalid comparisons, and whether the reviewer used the tool again without a reminder. Compare against the same team's existing metrics view. A useful result is a concrete case that changed a review decision. Track false alarms separately. No usage telemetry is built in.

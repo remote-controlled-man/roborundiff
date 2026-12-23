@@ -7,3 +7,4 @@ build/
 .ruff_cache/
 roborundiff-report/
 .DS_Store
+.scratch/

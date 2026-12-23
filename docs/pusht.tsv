@@ -1,0 +1,4 @@
+path	sha256	url
+vqbet.json	987186a12a0307cf093a1121f3b9d69fd2016fd645305f90068a909c484a83fc	https://huggingface.co/lerobot/vqbet_pusht/resolve/7ce0176df21f24097fec4f1d3ffbb95573eaffc3/eval_info.json
+diffusion.json	4c1d34d8e2c6dabad9a62c869cd152c7284866dd9b7c4ea8346c29da2933cdee	https://huggingface.co/lerobot/diffusion_pusht/resolve/c2107ce1bd532b1bd540e33ddb4e12baa71b7e7b/eval_info.json
+other-seeds.json	94ec32a9c500e284dc7cdf13fc9b5a3f1a86fd25f898098f799ef254ee917613	https://huggingface.co/lerobot/diffusion_pusht/resolve/046fc281b07dcb97b191aaf3d48b457347f3dabe/eval_info.json

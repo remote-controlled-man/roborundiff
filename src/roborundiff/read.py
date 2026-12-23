@@ -5,9 +5,10 @@ import math
 from pathlib import Path
 
 from .compare import Episode
+from .native import lerobot
 
 
-def _json_rows(path):
+def _json_rows(path, task, descriptions):
     with path.open(encoding="utf-8") as stream:
         if path.suffix == ".jsonl":
             for n, line in enumerate(stream, 1):
@@ -18,6 +19,9 @@ def _json_rows(path):
                         raise ValueError(f"{path.name}:{n}: {e.msg}") from e
         else:
             data = json.load(stream)
+            if isinstance(data, dict) and ("per_episode" in data or "per_task" in data):
+                yield from lerobot(data, path.name, task, descriptions)
+                return
             if not isinstance(data, list):
                 raise ValueError(f"{path.name}: expected a JSON array")
             for i, row in enumerate(data):
@@ -65,6 +69,11 @@ def _identity(row, fields):
 
 def _episode(row, source, metadata):
     if "case_id" in row:
+        ref = row.get("source_ref")
+        if ref is not None:
+            if not isinstance(ref, str) or not ref.strip():
+                raise ValueError("invalid source_ref")
+            source += f" ({ref})"
         return _canonical(row, source)
     notes = ()
     if "last_event" in row:
@@ -98,13 +107,23 @@ def _episode(row, source, metadata):
     return _canonical(dict(row, case_id=key, conditions=conditions), source, notes)
 
 
-def read_run(path, model=None):
+def read_run(path, model=None, *, task=None):
     path = Path(path)
     files = (
         sorted(f for f in path.iterdir() if f.suffix in {".json", ".jsonl", ".parquet"})
         if path.is_dir()
         else [path]
     )
+    descriptions = {}
+    if (
+        path.is_dir()
+        and path / "eval_info.json" in files
+        and path / "task_descriptions.json" in files
+    ):
+        files.remove(path / "task_descriptions.json")
+        descriptions = json.loads((path / "task_descriptions.json").read_text(encoding="utf-8"))
+        if not isinstance(descriptions, dict):
+            raise ValueError("task_descriptions.json: expected a task mapping")
     metadata = {}
     if path.is_dir() and path / "episodes.jsonl" in files and path / "summary.json" in files:
         files.remove(path / "summary.json")
@@ -122,7 +141,7 @@ def read_run(path, model=None):
         elif model:
             raise ValueError("model filters require RoboTwin Parquet files")
         elif file.suffix in {".json", ".jsonl"}:
-            rows = _json_rows(file)
+            rows = _json_rows(file, task, descriptions if file.name == "eval_info.json" else {})
         else:
             raise ValueError(f"unsupported file: {file}")
         for source, row in rows:

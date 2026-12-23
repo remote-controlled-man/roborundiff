@@ -18,3 +18,12 @@ jobs:
       - run: python -m pip install '.[parquet]'
       - run: python -m unittest discover -s tests -v
       - run: roborundiff demo && roborundiff report
+      - name: Exercise the PR summary on an equal-score regression
+        shell: bash
+        run: |
+          printf '%s\n' '{"case_id":"pick","success":true}' '{"case_id":"place","success":false}' > base.jsonl
+          printf '%s\n' '{"case_id":"place","success":true}' '{"case_id":"pick","success":false}' > next.jsonl
+          status=0
+          summary=$(roborundiff check base.jsonl next.jsonl --expect 2 --markdown) || status=$?
+          printf '%s\n' "$summary" >> "$GITHUB_STEP_SUMMARY"
+          test "$status" -eq 1

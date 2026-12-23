@@ -8,7 +8,7 @@ from pathlib import Path
 from .compare import compare
 from .demo import demo
 from .read import read_run
-from .report import write_review
+from .report import console, markdown, markdown_error, write_review
 
 DEFAULT = Path("roborundiff-report")
 
@@ -18,18 +18,32 @@ def _parser():
         prog="roborundiff", description="Compare two robot evaluations offline."
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    diff = commands.add_parser("diff", help="Compare local files or directories")
-    diff.add_argument("baseline", type=Path)
-    diff.add_argument("candidate", type=Path)
-    diff.add_argument(
+    inputs = argparse.ArgumentParser(add_help=False)
+    inputs.add_argument("baseline", type=Path)
+    inputs.add_argument("candidate", type=Path)
+    inputs.add_argument(
         "--baseline-model", help="RoboTwin baseline model in a shared evaluation split"
     )
-    diff.add_argument(
+    inputs.add_argument(
         "--candidate-model", help="RoboTwin candidate model in a shared evaluation split"
     )
-    diff.add_argument(
+    inputs.add_argument(
         "--max-calls", type=int, help="Also count successes within this per-episode call limit"
     )
+    inputs.add_argument(
+        "--task", help="Shared task for two anonymous single-task LeRobot evaluations"
+    )
+    check = commands.add_parser(
+        "check",
+        parents=[inputs],
+        help="Check for regressions and new claim conflicts without writing files",
+    )
+    check.add_argument("--markdown", action="store_true", help="Print a Markdown job summary")
+    check.add_argument(
+        "--expect", type=int, help="Require this exact number of pairs in the fixed suite"
+    )
+    check.set_defaults(fail_on=["regression", "new-conflict"], out=None)
+    diff = commands.add_parser("diff", parents=[inputs], help="Compare local files or directories")
     diff.add_argument(
         "--fail-on",
         action="append",
@@ -61,14 +75,14 @@ def main(argv=None):
             if args.open and not webbrowser.open(path.as_uri()):
                 raise ValueError("could not start browser")
             return 0
-        if args.out.exists():
+        if args.out and args.out.exists():
             raise ValueError(f"{args.out} exists, choose a fresh --out directory")
         if args.command == "demo":
             review = demo(args.example)
         else:
             review = compare(
-                read_run(args.baseline, args.baseline_model),
-                read_run(args.candidate, args.candidate_model),
+                read_run(args.baseline, args.baseline_model, task=args.task),
+                read_run(args.candidate, args.candidate_model, task=args.task),
                 args.max_calls,
             )
             review["labels"] = [
@@ -76,19 +90,30 @@ def main(argv=None):
                 args.candidate_model or args.candidate.resolve().name,
             ]
         review["schema_version"] = 1
-        write_review(args.out, review)
         s = review["summary"]
-        print(
-            f"{s['matched']} paired · {s['regressions']} regressions · {s['gains']} gains · {s['new_conflicts']} new conflicts"
-        )
-        print(args.out / "index.html")
+        if args.out:
+            write_review(args.out, review)
+        if not args.out and args.markdown:
+            print(markdown(review, saved=False), end="")
+        else:
+            print(console(review, details=not args.out))
+        if args.out:
+            print(args.out / "index.html")
+        if args.command == "check" and args.expect is not None and s["matched"] != args.expect:
+            warning = f"Incomplete coverage · expected {args.expect} pairs, found {s['matched']}."
+            if args.markdown:
+                print(f"\n**{warning}**")
+            print(warning, file=sys.stderr)
+            return 2
         if review["only_baseline"] or review["only_candidate"]:
-            print("Incomplete coverage. See report.md for unmatched cases.", file=sys.stderr)
+            print("Incomplete coverage. Check unmatched cases.", file=sys.stderr)
             return 2
         return int(
             ("regression" in args.fail_on and s["regressions"] > 0)
             or ("new-conflict" in args.fail_on and s["new_conflicts"] > 0)
         )
     except (ValueError, OSError, webbrowser.Error) as e:
+        if args.command == "check" and args.markdown:
+            print(markdown_error(e))
         print(f"roborundiff: {e}", file=sys.stderr)
         return 2

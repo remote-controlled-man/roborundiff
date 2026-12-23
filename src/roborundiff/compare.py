@@ -35,7 +35,12 @@ def compare(baseline, candidate, max_calls=None):
     left, right = _index(baseline, "baseline"), _index(candidate, "candidate")
     common = sorted(left.keys() & right.keys())
     if not common:
-        raise ValueError("no shared case IDs")
+        if not left or not right:
+            raise ValueError(f"no shared case IDs (baseline {len(left)}, candidate {len(right)})")
+        raise ValueError(
+            f"no shared case IDs. Check tasks, seeds and initial states. "
+            f"Example baseline {next(iter(left))[:160]!r}, candidate {next(iter(right))[:160]!r}"
+        )
     pairs = []
     for key in common:
         a, b = left[key], right[key]

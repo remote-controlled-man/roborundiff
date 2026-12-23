@@ -16,6 +16,23 @@ def _code(value):
     return "`" + text + "`"
 
 
+def _findings(summary):
+    def count(n, label):
+        return f"{n} {label}" + ("" if n == 1 else "s")
+
+    return " · ".join(
+        (
+            count(summary["regressions"], "regression"),
+            count(summary["gains"], "gain"),
+            count(summary["new_conflicts"], "new conflict"),
+        )
+    )
+
+
+def markdown_error(error):
+    return f"## RoboRunDiff · Invalid comparison\n\n{_code(str(error)[:500])}"
+
+
 def _evidence(row):
     details = ["success" if row["success"] else "failed"]
     if row["claim"]:
@@ -25,7 +42,7 @@ def _evidence(row):
     return " · ".join(details) + "<br>" + _code(row["source"])
 
 
-def markdown(data):
+def markdown(data, saved=True):
     s = data["summary"]
     a, b = map(_code, data["labels"])
     lines = [
@@ -33,7 +50,7 @@ def markdown(data):
         "",
         f"Baseline {a} → Candidate {b}",
         "",
-        f"**{s['matched']} paired** · {s['regressions']} regressions · {s['gains']} gains · {s['new_conflicts']} new conflicts",
+        f"**{s['matched']} paired** · {_findings(s)}",
         "",
         "| Successes | Baseline | Candidate |",
         "| --- | ---: | ---: |",
@@ -76,7 +93,7 @@ def markdown(data):
                 f"**Incomplete coverage** · {len(missing)} only in {side}. "
                 + ", ".join(map(_code, missing[:5])),
             ]
-    flagged = [p for p in data["pairs"] if p["flags"]]
+    flagged = [p for p in (data["pairs"] if saved else ordered(data)) if p["flags"]]
     if flagged:
         lines += [
             "",
@@ -94,21 +111,64 @@ def markdown(data):
             )
         lines += [
             "",
-            f"Showing {min(10, len(flagged))} of {len(flagged)} flagged pairs. Full evidence in report.json and index.html.",
+            f"Showing {min(10, len(flagged))} of {len(flagged)} flagged pairs."
+            + (
+                " Full evidence in report.json and index.html."
+                if saved
+                else " Run `roborundiff diff` for full evidence."
+            ),
         ]
     return "\n".join(lines) + "\n"
 
 
-def write_review(target, data):
-    data["pairs"].sort(
+def console(data, details):
+    s = data["summary"]
+    result = f"{s['matched']} paired · {_findings(s)}"
+    if not details:
+        return result
+    lines = [
+        result,
+        f"Successes {s['baseline_success']} → {s['candidate_success']} · Explicit claims {s['baseline_claims']} → {s['candidate_claims']}",
+    ]
+    if s["unknown_conditions"] == s["matched"]:
+        lines.append("No recorded conditions. Verify the evaluation settings separately.")
+    else:
+        lines.append(
+            f"Matching recorded conditions without cautions {s['same_conditions']}/{s['matched']}"
+        )
+    for side in ("baseline", "candidate"):
+        missing = data[f"only_{side}"]
+        if missing:
+            lines.append(f"{len(missing)} only in {side} · " + ", ".join(map(_code, missing[:3])))
+    if "budget" in s:
+        t = s["budget"]
+        lines.append(f"Within {t['limit']} model calls · {t['baseline']} → {t['candidate']}")
+    flagged = [p for p in ordered(data) if p["flags"]]
+    for p in flagged[:5]:
+        flags = ", ".join(p["flags"] + p["different_fields"])
+        lines.append(
+            f"{_code(flags)} · {_code(p['case_id'])} · {_code(p['baseline']['source'])} → {_code(p['candidate']['source'])}"
+        )
+    if len(flagged) > 5:
+        lines.append(f"{len(flagged) - 5} more flagged pairs. Run roborundiff diff for details.")
+    return "\n".join(lines)
+
+
+def ordered(data):
+    return sorted(
+        data["pairs"],
         key=lambda p: (
             "new_conflict" not in p["flags"],
             "regression" not in p["flags"],
             "over_budget" not in p["flags"],
             not p["flags"],
             p["case_id"],
-        )
+        ),
     )
+
+
+def write_review(target, data):
+    data["pairs"] = ordered(data)
     payload = json.dumps(data, ensure_ascii=False, allow_nan=False, sort_keys=True)
     template = Path(__file__).with_name("review.html").read_text(encoding="utf-8")
     rendered = template.replace("/*PAYLOAD*/", payload.replace("<", "\\u003c"))

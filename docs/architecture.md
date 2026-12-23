@@ -12,7 +12,7 @@ This decision merits a written contract because case identity crosses several re
 | R2 | Pair by identity, account for missing cases and reject ambiguous matches. | Shuffled rows, duplicates, disjoint runs and partial coverage tests |
 | R3 | Separate task outcomes, final claims, conditions and a per-episode model-call limit. | Equal outcomes with changed claims, 115 matching configurations and a budget reversal |
 | R4 | Give reviewers a local HTML view, a bounded PR summary and complete structured evidence. | Wheel install, offline demos, hostile strings, report discovery and CI exit tests |
-| R5 | Keep CI policy explicit. Avoid silent replacement of earlier reviews. | Opt-in gates, coverage precedence and fresh output directory tests |
+| R5 | Keep CI policy explicit. Avoid silent replacement of earlier reviews. | Explicit check command, opt-in diff gates, coverage precedence and fresh output directory tests |
 
 A local invocation reads two runs sequentially. The reference workload is 300 + 900 + 2,000 pairs across three separate comparisons. The 27 source files total about 191 MB on disk. RoboTwin accounts for about 188 MB and the two selectors each scan those shards. These are fixtures for sizing, not an input limit or a latency guarantee.
 
@@ -20,14 +20,14 @@ The default readers retain one index per side. For N input rows and M matched ke
 
 ## Contract before implementation
 
-`roborundiff diff BASELINE CANDIDATE --out NEW_DIR` is the supported automation interface. A directory means its immediate supported files, sorted by filename. A prepared directory holds one run or one RoboTwin split. The [input contract](formats.md) defines the keys, optional evidence and source locations. A caller controls the direction. Different model labels are not evidence of chronological order.
+`roborundiff check BASELINE CANDIDATE` prints a short review without creating files. `--markdown` selects a job summary. The two default checks cover regressions and new conflicts. `--expect N` also rejects an unexpected pair count. `roborundiff diff BASELINE CANDIDATE --out NEW_DIR` saves all evidence with opt-in gates. A directory means its immediate supported files, sorted by filename. A prepared directory holds one run or one RoboTwin split. The [input contract](formats.md) defines the keys, optional evidence and source locations. A caller controls the direction. Different model labels are not evidence of chronological order.
 
 The report producer writes UTF-8 files to a temporary sibling directory, then renames that directory into place. A single writer owns each destination. Existing destinations are rejected. A partial-coverage report is deliberately retained and the process exits 2. No common keys, malformed input, or ambiguous identity fail before writing. Conditions can affect interpretation without making identity ambiguous. They do not silently remove pairs or suppress CI gates.
 
 ### JSON contract v1
 
 - `schema_version` is the integer 1. `labels` contains baseline then candidate. `demo` is present for curated examples.
-- `only_baseline` and `only_candidate` are sorted ID lists. Each member of the intersection appears once in `pairs`. No imputation. If both runs omit the same case, only an external expected-case manifest could detect that gap.
+- `only_baseline` and `only_candidate` are sorted ID lists. Each member of the intersection appears once in `pairs`. No imputation. An expected count can expose identical omissions. Verifying exact membership against a planned suite still requires an external manifest.
 - A pair includes `case_id`, both normalized episodes with `source`, `flags` and `different_fields`. A source is a local locator. The caller retains the raw data, program version and configuration needed to reproduce an experiment.
 - `summary` contains paired counts and per-side successes, explicit claims, conflicts and successes in the matching-condition subset. `same_conditions` counts nonempty equal condition maps without known pairing cautions. `unknown_conditions` counts pairs where both maps are empty. A key or type difference is reported. Absent metadata cannot establish equivalence.
 - For a call limit L, `budget` counts successful episodes with recorded calls ≤ L in the full intersection. `same_budget` uses the matching-condition subset. L is inclusive. Missing counts on any paired row invalidate this calculation.
@@ -49,7 +49,7 @@ A baseline without a claim can still precede a new **recorded** conflict. A disa
 ## Modules and data flow
 
 ```text
-local files  ── read.py / parquet.py ──┐
+local files ─ read / native / parquet ─┐
                                        ├─ Episode ── compare.py ── review
 selected facts ───────────── demo.py ──┘                            │
                                            cli.py ◀── summary ─────┤
@@ -59,7 +59,7 @@ selected facts ───────────── demo.py ──┘        
                                                            HTML    JSON   Markdown
 ```
 
-- **Read** owns data-specific identity and schema validation. A new format must produce the same episode interface and evidence locators. Show a collision test and one real pair before adding a new adapter.
+- **Read** owns data-specific identity and schema validation. A new format must produce the same episode interface and evidence locators. Show a collision test and one real pair before adding a new adapter. [Experimental exports](workflows.md) stay outside automatic input detection until verified against real runs.
 - **Compare** indexes, matches, flags and counts without I/O. There is one source of truth for finding semantics. The browser filters and displays results locally.
 - **Report** orders findings for review and renders one shared result. Only the template is executable. JSON is embedded with less-than characters escaped. The browser uses text nodes for data. Markdown neutralizes table delimiters, inline HTML and backticks in user strings.
 - **CLI** owns arguments, policy and exit codes. Internal Python functions are not versioned extension points.

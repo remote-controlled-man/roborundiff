@@ -1,6 +1,6 @@
 # Input formats and identity
 
-Use trusted local UTF-8 files. A path can be a file or a directory of immediate `.json`, `.jsonl` and `.parquet` files. Keep unrelated files with those extensions elsewhere. JSON files contain an array of objects. JSONL files contain one object per nonblank line. The optional Parquet reader uses local files without glob characters.
+Use trusted local UTF-8 files. A path can be a file or a directory of immediate `.json`, `.jsonl` and `.parquet` files. Keep unrelated files with those extensions elsewhere. JSON files contain an array of objects or one supported LeRobot evaluation. JSONL files contain one object per nonblank line. The optional Parquet reader uses local files without glob characters.
 
 ## Portable episode format
 
@@ -16,7 +16,7 @@ Use trusted local UTF-8 files. A path can be a file or a directory of immediate 
 }
 ```
 
-Only `case_id` (nonblank string) and `success` (boolean) are mandatory. In Parquet use the equivalent native columns. Optional fields accept null. Claim values are `success`, `failure` and `unknown`. Steps and model calls are nonnegative integers. End reasons are strings. Conditions are a flat map with string keys and finite numeric, boolean or string values. Extra columns are ignored.
+Only `case_id` (nonblank string) and `success` (boolean) are mandatory. In Parquet use the equivalent native columns. Optional fields accept null. Claim values are `success`, `failure` and `unknown`. Steps and model calls are nonnegative integers. End reasons are strings. Conditions are a flat map with string keys and finite numeric, boolean or string values. In portable JSON and JSONL, optional `source_ref` is a nonblank string appended to the generated location for provenance. Extra columns are ignored.
 
 Choose an ID that stays the same when the intended intervention changes. Include every independent scenario dimension such as task, seed, initial state, perturbation and replicate. Distinguish policies if several policies share the same file. An episode UUID that changes on every attempt cannot serve as a common ID. The tool never pairs by row number.
 
@@ -26,11 +26,17 @@ Use the independent task result for `success`. Use an explicit agent verdict for
 
 | Format | Match key | Conditions checked |
 | --- | --- | --- |
+| LeRobot `per_task` | task_group, task_id, episode_ix, seed | instruction when supplied in an evaluation directory |
+| LeRobot single-task `per_episode` | shared `--task`, episode_ix, seed | unavailable |
 | LIBERO Imitation Study JSON | policy path, suite, task_id, init_state, seed | env_mode, reseeded |
 | Inkling-MuJoCo JSONL | suite, task_id, trial | instruction, checkpoint when supplied by the run directory |
 | Agent-as-Policy RoboTwin evaluation Parquet | episode, task, task_config, init_index, seed | step_limit, protocol, instruction, task_note, context_cap, image_cap |
 
 Native keys are prefixed JSON tuples preserving integer and string types. An explicit `case_id` on a JSON row selects the portable reader. LIBERO policy paths are treated as identity, so use portable IDs to compare different checkpoint paths deliberately. Seed equality cannot verify simulator determinism.
+
+For LeRobot, pass the [standalone evaluation](workflows.md#lerobot) or its directory. When both `eval_info.json` and `task_descriptions.json` are present, the latter supplies task instructions. The reader checks zero-based episode indices, boolean success, integer seed and any supplied task or overall `n_success` and `n_episodes` counts. Older single-task files lack a task name. Verify both files before declaring a shared task. A seed alone cannot certify identical initial states.
+
+[OpenPI, RobotUse and standalone LIBERO](workflows.md) have experimental recipes that produce portable JSONL.
 
 For Inkling directories, pair `episodes.jsonl` with `summary.json` containing `checkpoint`. Supplying the JSONL file alone omits that check. The documented fixture-history cases on Long tasks 3, 8 and 9 and Spatial task 4 receive a caution. Model samples per request and model-call frequency may change independently.
 
