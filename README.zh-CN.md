@@ -19,10 +19,10 @@
 
 ## 快速开始
 
-在 Python 3.11+ 虚拟环境里安装 [v0.2.0](https://github.com/remote-controlled-man/roborundiff/releases/tag/v0.2.0)。内置示例无需 GPU、模拟器、API 密钥或额外数据集。
+在 Python 3.11+ 虚拟环境里从 [PyPI](https://pypi.org/project/roborundiff/) 安装 RoboRunDiff。内置示例无需 GPU、模拟器、API 密钥或额外数据集。
 
 ```bash
-python -m pip install https://github.com/remote-controlled-man/roborundiff/releases/download/v0.2.0/roborundiff-0.2.0-py3-none-any.whl
+python -m pip install roborundiff
 roborundiff demo
 ```
 

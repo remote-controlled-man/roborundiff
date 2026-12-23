@@ -19,10 +19,10 @@ An offline CLI that compares evaluation logs and flags regressions and false suc
 
 ## Quick start
 
-Try the [v0.2.0 release](https://github.com/remote-controlled-man/roborundiff/releases/tag/v0.2.0) in a Python 3.11+ virtual environment. The bundled demo needs no GPU, simulator, API key or dataset download.
+Install [RoboRunDiff from PyPI](https://pypi.org/project/roborundiff/) in a Python 3.11+ virtual environment. The bundled demo needs no GPU, simulator, API key or dataset download.
 
 ```bash
-python -m pip install https://github.com/remote-controlled-man/roborundiff/releases/download/v0.2.0/roborundiff-0.2.0-py3-none-any.whl
+python -m pip install roborundiff
 roborundiff demo
 ```
 
