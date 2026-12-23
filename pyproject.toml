@@ -5,12 +5,12 @@ build-backend = "uv_build"
 [project]
 name = "roborundiff"
 version = "0.4.0"
-description = "Offline robot agent regression testing. Check LeRobot evaluations, audit RoboTwin assessment receipts and compare robot episodes in CI."
+description = "Offline regression testing for robot agents. Replay LeRobot and RoboTwin evidence in pytest and GitHub Actions."
 readme = "docs/package.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-keywords = ["robotics", "robot-agents", "regression-testing", "lerobot", "robotwin", "libero", "embodied-ai"]
+keywords = ["robotics", "robot-agents", "regression-testing", "lerobot", "robotwin", "libero", "embodied-ai", "pytest", "github-actions"]
 
 [project.urls]
 Repository = "https://github.com/remote-controlled-man/roborundiff"

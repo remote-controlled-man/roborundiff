@@ -1,7 +1,10 @@
 import gzip
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 
 from roborundiff.read import read_run
@@ -68,6 +71,41 @@ class ReceiptTest(unittest.TestCase):
                 print(json.dumps(record), file=stream)
         (row,) = read_run(self.path, "agent", meta=self.meta)
         return row
+
+    @unittest.skipUnless(find_spec("pytest"), "requires the pytest extra")
+    def test_pytest_replays_metadata_without_storing_local_paths(self):
+        self.load(self.record)
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "roborundiff",
+                "record",
+                self.path,
+                "--model",
+                "agent",
+                "--meta",
+                self.meta,
+            ],
+            check=True,
+        )
+        snap = self.path.with_name(self.path.name + ".rrd.json")
+        self.assertNotIn(str(self.meta), snap.read_text())
+
+        def replay(*args):
+            return subprocess.run(
+                [sys.executable, "-m", "pytest", "-q", snap, *args],
+                cwd=self.root,
+                text=True,
+                check=False,
+                capture_output=True,
+            )
+
+        self.assertEqual(replay().returncode, 1)
+        result = replay("--roborundiff-meta", self.meta)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        (self.meta / "eval-0009.jsonl.gz").unlink()
+        self.assertNotEqual(replay("--roborundiff-meta", self.meta).returncode, 0)
 
     def test_empty_tool_output_needs_an_independent_matching_receipt(self):
         (raw,) = read_run(self.path, "agent")

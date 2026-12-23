@@ -11,6 +11,45 @@ Run the project's own evaluator first. Keep one reviewed reference outside the w
 
 The experiments below ship with the source checkout. They need real paired artifacts from the corresponding revisions before promotion to native readers. Use a separate Python 3.11+ environment for RoboRunDiff. No training libraries, models or simulators run inside the comparison.
 
+## Offline replay
+
+For deterministic readers, exporters and evaluators, keep a tiny reviewed set of successes, failures and evidence gaps. Use `roborundiff record tests/robot` once on the current directory of episodes. Inspect the generated `tests/robot.rrd.json` before committing it. Use `roborundiff replay tests/robot` or run `python -m pytest -q` with `roborundiff[pytest]` installed. To change the expectation deliberately, record to `--out proposed.json` outside the run, review the diff, then replace the old snapshot yourself.
+
+**Test the producer.** Replaying the same static files tests only the reader and recorded evidence. Exercise changed project code before the assertion. For example, from a source checkout with a complete, sanitized [RobotUse directory](#robotuse) in `tests/session`, prepare an expectation once.
+
+```bash
+python examples/export.py robotuse tests/session --out reviewed.jsonl
+roborundiff record reviewed.jsonl --out tests/expected.json
+```
+
+Save this test in `tests/test_export.py` and run `python -m pytest -q`. The exporter must write a fresh result on every invocation.
+
+```python
+import subprocess
+import sys
+
+from roborundiff import assert_replay
+
+
+def test_export(tmp_path):
+    current = tmp_path / "robot.jsonl"
+    subprocess.run(
+        [sys.executable, "examples/export.py", "robotuse", "tests/session", "--out", current],
+        check=True,
+    )
+    assert_replay(current, snapshot="tests/expected.json")
+```
+
+| Question | Behavior |
+| --- | --- |
+| Which files does pytest collect? | One test per `*.rrd.json` under the selected paths. `tests/x.jsonl.rrd.json` reads `tests/x.jsonl`. Reserve the suffix for companions. Choose another filename for explicit assertions. If plugin autoload is disabled, load `-p roborundiff.pytest_plugin` explicitly. |
+| Which fields can change? | Order and source locators can change freely. The snapshot compares evaluator outcomes, claims, endings, counts, conditions, initial state, receipt status and smoke limit by ID. A known conflict passes replay when preserved. Use `check` to flag the conflict itself. |
+| What do exit codes mean? | Replay CLI and Action return 0 for identical evidence, 1 for changed fields, 2 for invalid data or a different case set. Both failure categories fail a pytest item. A blank run cannot pass. |
+| How do selectors work? | Record with `--task` for anonymous LeRobot inputs or `--model` for RoboTwin. The snapshot retains the selector. For snapshots recorded with `--meta DIR`, provide the local directory again with `replay --meta DIR`, `assert_replay(..., meta=...)` or `pytest --roborundiff-meta DIR path/to/run.rrd.json`. Select those snapshots separately. Install `roborundiff[parquet,pytest]` for Parquet tests. |
+| What leaves the machine? | The tool reads local data. Snapshots can contain case IDs, instructions and conditions. Logs and job summaries can expose values and source references. Review them before sharing. |
+
+The [four-case fixture](../tests/robot/README.md) includes a recovered conflict. Its expected fields were independently extracted with version 0.3.0. The [first PR run](https://github.com/remote-controlled-man/roborundiff/actions/runs/51380043012) deliberately dropped a claim. The [second run](https://github.com/remote-controlled-man/roborundiff/actions/runs/51380245831) restored it with no change to the snapshot. These are retrospective controls. No policy inference or simulation runs during replay.
+
 ## Check a single run
 
 Run `roborundiff check runs/candidate --expect 10` right after evaluation. Omit the count if the plan is open-ended. Add `--markdown` for a job summary. One run has no baseline, so every confirmed false success is a finding (exit 1). A failed task alone is not a regression. Missing claims, unknown verdicts, cap endings and missing assessment receipts remain visible. Missing or invalid evaluator results, empty inputs, duplicate identities and count mismatches return 2. The summary shows up to ten conflicting episodes and three examples per receipt status.
@@ -160,6 +199,41 @@ The [runtime](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc
 Keys include environment, robot profile, task and seed. Recorded motion speed, task runner and multiview settings are conditions. Review restart history, simulator budgets and playbook versions separately. Export fails on incomplete verdicts, inconsistent summaries, partial task modes and duplicate identities. Use a fresh destination for each export and stop if the producer or exporter fails.
 
 ## GitHub Actions
+
+Use this workflow with a reviewed `tests/robot.rrd.json` and a corresponding `tests/robot` directory. The composite action uses its own source and the runner's Python 3.11+. It installs nothing and needs no write token. Add your exporter step before the action when testing the producer. Keep trusted expectations under review, especially when the PR can edit both inputs.
+
+```yaml
+name: Robot evidence
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: remote-controlled-man/roborundiff@v0.4.0
+```
+
+For another layout set `with.run` to the current run and optionally `with.snapshot` to the reviewed JSON. On Parquet inputs install `duckdb>=2.0.1,<3` in the runner's Python first. Pass a local `meta` path for receipt recovery. For a single evaluation, choose `mode: check` with `run` and optionally `model`. With two prepared runs, replace the last step above with this one.
+
+```yaml
+- uses: remote-controlled-man/roborundiff@v0.4.0
+  with:
+    mode: check
+    baseline: runs/reference
+    run: runs/candidate
+    expect: "10"
+```
+
+The [action inputs](../action.yml) also support `integrity: true` for paired checks, `task` for anonymous LeRobot files and both RoboTwin model selectors. The step writes a summary, sets the numeric `exit-code` output and fails on 1 or 2. Branch protection is managed by your repository.
+
+### Advisory comparisons
 
 In an existing evaluation job, install a reviewed RoboRunDiff wheel and fetch the fixed reference from a trusted artifact. Keep policy evaluation in its own environment. The comparison needs only the two result sets. Use a [job summary](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary) when case IDs, task text and file names are appropriate for everyone who can see that run. No PR write permission is needed.
 
