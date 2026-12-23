@@ -1,70 +1,122 @@
-# RoboRunDiff · 机器人 Agent 回归测试
+<h1 align="center"><img src="docs/mark.svg" width="38" height="38" align="absmiddle" alt=""> RoboRunDiff</h1>
 
-RoboRunDiff 是一个离线 Python 命令行工具。它按同一起始场景逐局对齐两批机器人评测日志，找出哪些任务从成功变成了失败，检查 Agent 自评是否与裁判一致，并比较给定调用额度内的完成数。
+<p align="center"><strong>机器人 Agent 回归测试</strong><br>
+离线对比两份评测日志，找出哪些任务退步了，哪些任务失败了却被 Agent 报为成功。</p>
 
-[English](README.md) · [四个框架的接入指南](docs/workflows.md) · [输入格式](docs/formats.md) · [复算 3,200 对记录](docs/evidence.md) · [架构设计](docs/architecture.md)
+<p align="center">
+  <a href="https://github.com/remote-controlled-man/roborundiff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/remote-controlled-man/roborundiff?color=0d7668&amp;label=release"></a>
+  <a href="https://github.com/remote-controlled-man/roborundiff/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/remote-controlled-man/roborundiff/actions/workflows/test.yml/badge.svg?branch=main"></a>
+  <a href="pyproject.toml"><img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-32638a"></a>
+</p>
 
-**两次评测都得了 0 分，还能发现什么？** 在 [RoboTwin 摆鞋任务](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed)中，两次运行都以 `agent_end` 结束。第一位 Agent 在事件 142 报告失败，第二位在事件 136 报告成功。如果系统会根据自评触发下一步，这个差异就值得在合并前检查。
+<p align="center">
+  <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="docs/workflows.md">接入指南</a> · <a href="docs/formats.md">格式</a> · <a href="docs/evidence.md">案例</a>
+</p>
 
-## 快速体验
+[![LeRobot PushT 的 500 对评测记录中，Diffusion Policy 相对 VQ-BeT 新增 124 次成功，丢掉 88 个原本能完成的场景，另 288 对结果不变。](docs/pusht.svg)](docs/workflows.md#replay-pusht)
 
-在安装了 Git 和 Python 3.11 或更高版本的 macOS、Linux 上，进入一个新目录后执行以下命令。安装完成后，演示可以离线运行，无需 GPU、模型、模拟器、API 密钥或额外数据集。
+**多成功了 36 次，却丢掉了原本能完成的 88 个场景。** 每个标记对应一对 [LeRobot PushT 记录](docs/workflows.md#replay-pusht)。左上角的第一个减号是种子 `100000`，VQ-BeT 成功，Diffusion Policy 失败。
+
+## 快速开始
+
+在 Python 3.11+ 虚拟环境里安装 [v0.2.0](https://github.com/remote-controlled-man/roborundiff/releases/tag/v0.2.0)。内置示例无需 GPU、模拟器、API 密钥或额外数据集。
 
 ```bash
-git clone https://github.com/remote-controlled-man/roborundiff.git
-cd roborundiff
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install .
+python -m pip install https://github.com/remote-controlled-man/roborundiff/releases/download/v0.2.0/roborundiff-0.2.0-py3-none-any.whl
 roborundiff demo
+```
+
+```text
+2 paired · 0 regressions · 0 gains · 2 new conflicts
+roborundiff-report/index.html
+```
+
+**两次都得零分，怎么还多了两条冲突？** 两个 Agent 都没完成摆鞋任务，只有候选 Agent 自报成功。
+
+```bash
 roborundiff report --open
 ```
 
-Windows 可以用 `py -m venv .venv` 创建环境，在 PowerShell 中运行 `.venv\Scripts\Activate.ps1` 激活。没有图形界面时，可复制整个 `roborundiff-report/` 目录，在本地打开 `index.html`。
+在报告中选中 `place_shoe-randomized-016`，就能对照[事件 142 和 136 的原始声明](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed)。
 
-![两组 RoboTwin 摆鞋任务的裁判结果、自评和工具事件对照](docs/review.png)
+![离线报告列出两个摆鞋任务。右侧分别展示裁判结果、Agent 自评、结束原因和原始证据位置。](docs/review.png)
 
-内置演示每组重建两对精选案例。下表的数字来自三个项目各自的完整仿真对照，分母分别计算。
+远程运行时，把 `roborundiff-report/` 复制到本地，再打开 `index.html`。再次演示时，用 `--out` 指定新目录。
 
-| 场景 | 离线演示 | 完整对照结果 |
-| --- | --- | --- |
-| 自评与裁判冲突 | `roborundiff demo claims --out shoes` | RoboTwin 的 300 对中有 13 对出现冲突，其中 6 对任务成败没变。 |
-| 同分下的退步 | `roborundiff demo regression --out libero` | LIBERO 的 900 对中有 15 对从成功变成失败，8 对反向变化。同一种子下，ACT 两次都是 99/100，失败场景却换了。 |
-| 调用额度影响排名 | `roborundiff demo budget --out inkling` | Inkling 的 2,000 对中，候选解码器多成功 31 次。假设每局最多调用 130 次，则少成功 123 次。 |
+## 接入自己的评测
 
-## 每次改完代码怎么用
-
-保留一份经过评审的基线。修改策略、提示词、控制器或重置逻辑后，用原来的评测器跑同一批小场景。以固定 10 局的 LeRobot 多任务评测为例，直接比较两次输出目录。
+保留一份评审过的基线。改完策略、提示词或控制器后，用原来的评测器重跑同一批场景。**第一个参数放基线，第二个放候选结果。**
 
 ```bash
-roborundiff check runs/reference runs/candidate --expect 10
+roborundiff check runs/baseline runs/candidate --expect 10
 ```
 
-命令可重复执行，不写文件。0 表示已配对记录里没有退步或新增自评冲突，1 表示至少有一条，2 表示输入、覆盖率或数量有问题。`--expect` 可选。加 `--markdown` 就能把结果写进 [GitHub Actions 任务摘要](docs/workflows.md#github-actions)。需要完整证据时再用 `diff`。
+`check` 不写文件，最多列出 5 对重点场景和原始位置。这里的 `--expect 10` 还能发现两边都只跑了 9 局的情况。
 
-在 [LeRobot PushT 的 500 对公开记录](docs/workflows.md#replay-pusht)中，候选策略净增 36 次成功，但丢掉了基线能解决的 88 个场景。另一份同样有 500 局的日志因为种子完全不重合被拒绝比较。LeRobot 可直接读取，OpenPI、官方 LIBERO 和 RobotUse 目前提供[实验性导出方法](docs/workflows.md)，尚未用各自完整的真实配对记录验证。
+| 输入 | 如何比较 |
+| --- | --- |
+| [LeRobot](docs/workflows.md#lerobot) | 传入两份带逐局种子的 `eval_info.json`，或传入目录一并读取任务描述。匿名日志先确认任务一致，再用 `--task` 声明任务名。 |
+| [JSON 或 JSONL](docs/formats.md#portable-episode-format) | 每局记录稳定的 `case_id` 和布尔型裁判结果 `success`。Agent 有明确自评时再写入 `claim`。 |
+| [RoboTwin、LIBERO Imitation Study、Inkling](docs/formats.md#native-inputs) | 传入支持的评测分片。RoboTwin Parquet 另需 DuckDB 和两侧的模型选择参数。 |
+| [OpenPI](docs/workflows.md#openpi)、[官方 LIBERO](docs/workflows.md#libero)、[RobotUse](docs/workflows.md#robotuse) | [实验性导出脚本](examples/)通过了构造样例测试，仍缺完整的真实配对验证。 |
 
-## 对比自己的运行日志
+### 两次都是 1/2，哪一局出了问题？
 
-每个场景需要一个两侧一致的 `case_id` 和布尔型裁判结果 `success`。Agent 的声明单独填入 `claim`。下面的例子会得到 1 条新增自评冲突、0 条成败退步。
+在新目录中用 Bash 或 Zsh 运行这段示例。两次记录的顺序故意调换了。
 
 ```bash
-printf '%s\n' '{"case_id":"shelf/19","success":false,"claim":"failure","model_calls":8}' > baseline.jsonl
-printf '%s\n' '{"case_id":"shelf/19","success":false,"claim":"success","model_calls":9}' > candidate.jsonl
-roborundiff diff baseline.jsonl candidate.jsonl --out review
+printf '%s\n' '{"case_id":"drawer/07","success":true,"claim":"success"}' \
+  '{"case_id":"cup/12","success":false,"claim":"failure"}' > base.jsonl
+printf '%s\n' '{"case_id":"cup/12","success":true,"claim":"success"}' \
+  '{"case_id":"drawer/07","success":false,"claim":"success"}' > next.jsonl
+
+roborundiff check base.jsonl next.jsonl --expect 2
+```
+
+```text
+2 paired · 1 regression · 1 gain · 1 new conflict
+Successes 1 → 1 · Explicit claims 2 → 2
+No recorded conditions. Verify the evaluation settings separately.
+`regression, new_conflict` · `drawer/07` · `base.jsonl:1` → `next.jsonl:2`
+`gain` · `cup/12` · `base.jsonl:2` → `next.jsonl:1`
+```
+
+杯子任务进步了，抽屉任务却从成功变成失败。候选 Agent 仍然自报成功，两条告警都指向 `next.jsonl` 第 2 行。这条命令按预期返回 **1**。
+
+## 用于代码评审
+
+`check` 返回 **0** 表示完整配对且没有退步或新增自评冲突，**1** 表示至少出现其中一项，**2** 表示输入无效、覆盖不全、数量不符或读写出错。
+
+用 `check --markdown` 生成 [GitHub Actions 任务摘要](docs/workflows.md#github-actions)。如果策略波动较大，建议先把场景变化作为提醒，无效比较仍然阻止通过。可用下面的命令保存上例的完整证据。
+
+```bash
+roborundiff diff base.jsonl next.jsonl --out review
 roborundiff report review --open
 ```
 
-支持 JSON 数组、JSONL 文件及由同一批运行分片组成的目录。在仓库根目录执行 `python -m pip install '.[parquet]'` 可增加 Parquet 支持。[输入指南](docs/formats.md)列出通用字段和原生数据格式。用 `conditions` 记录评测条件。两侧都有 `model_calls` 时，可以加 `--max-calls 130` 统计调用数不超过 130 的成功记录。
+`diff` 会在新目录中生成 HTML、Markdown 和[完整 JSON](docs/architecture.md#json-contract-v1)。默认只报告发现，加上 `--fail-on regression` 或 `--fail-on new-conflict` 可让相应问题影响退出码。分享前请检查报告中的敏感信息。
 
-## 代码评审
+## 公开记录中发现了什么
 
-- `index.html` 可以搜索场景、筛选问题并查看两侧证据。
-- `report.md` 列出最多十对重点案例，适合检查隐私后用于 PR 说明。
-- `report.json` 保留全部配对、条件差异和未匹配 ID。
+| 开发者关心的问题 | 实际发现 | 离线示例 |
+| --- | --- | --- |
+| 同分会掩盖退步吗？ | [LIBERO Imitation Study](docs/evidence.md#can-identical-success-rates-hide-regressions) · 同一种子下，ACT 两次都是 99/100，失败的场景却不同。 | `roborundiff demo regression --out libero` |
+| 任务失败后，Agent 会自报成功吗？ | [RoboTwin](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed) · 300 对记录中，候选版本新增了 6 条自评冲突。 | `roborundiff demo claims --out shoes` |
+| 限制调用次数，会改变结论吗？ | [Inkling](docs/evidence.md#can-a-model-call-limit-change-the-preferred-decoder) · 2,000 对记录中，候选解码器总体多成功 31 次，限定每局最多调用 130 次后少成功 123 次。 | `roborundiff demo budget --out inkling` |
 
-`diff` 默认只生成报告。可使用 `--fail-on regression` 和 `--fail-on new-conflict` 让所选问题影响退出码。0 表示未触发所选检查，1 表示发现所选问题，2 表示输入、覆盖率或输出异常。部分记录缺失仍会保留报告，重复键或完全没有交集时会拒绝比较。每次使用新的输出目录。
+每个演示只重建两对精选案例。你可以[复算以上三组对比](docs/evidence.md#reproduce-with-the-original-files)，或单独[复算 PushT](docs/workflows.md#replay-pusht)。
 
-[53 毫米的案例](docs/evidence.md#what-can-you-learn-from-the-underlying-tool-call)展示了如何从告警回到原始工具事件，通过人工复核发现单位换算错误。工具不会自动验证自然语言推理，也不能据此判定真实物理原因。现有验证覆盖公开仿真记录，尚未验证真机和独立团队接入情况。
+**结果的边界**　缺失的自评保留为未知。同一种子也不能证明仿真状态一致。工具能指出从哪一局查起，[摆放距离 53 毫米](docs/evidence.md#what-can-you-learn-from-the-underlying-tool-call)背后的单位换算错误则由人工复核发现。
 
-软件采用 [Apache-2.0](LICENSE)。第三方数据适用各自的[署名及使用条件](docs/evidence.md#source-credit-and-scope)。
+## 参与开发
+
+从仓库源码目录安装可选的 Parquet 依赖并运行测试。
+
+```bash
+python -m pip install -e '.[parquet]'
+python -m unittest discover -s tests -v
+```
+
+新增读取器请参考[场景配对与证据约定](docs/architecture.md)，提供场景 ID 冲突、证据缺失的测试和一组复核过的实际对比。请勿提交原始日志和私有报告。
+
+软件采用 [Apache-2.0](LICENSE)。第三方数据适用各自的[使用条款](docs/evidence.md#source-credit-and-scope)。

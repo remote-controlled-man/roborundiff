@@ -1,97 +1,122 @@
-# RoboRunDiff — Regression testing for robot agents
+<h1 align="center"><img src="docs/mark.svg" width="38" height="38" align="absmiddle" alt=""> RoboRunDiff</h1>
 
-RoboRunDiff is an offline Python CLI for comparing two robot evaluation runs. It pairs episodes by starting scenario, flags successes that became failures, and checks whether the agent’s final claim agrees with the evaluator.
+<p align="center"><strong>Regression testing for robot agents</strong><br>
+An offline CLI that compares evaluation logs and flags regressions and false success claims.</p>
 
-[Quick start](#quick-start) · [Framework workflows](docs/workflows.md) · [Log formats](docs/formats.md) · [Reproduce 3,200 pairs](docs/evidence.md) · [Architecture](docs/architecture.md) · [简体中文](README.zh-CN.md)
+<p align="center">
+  <a href="https://github.com/remote-controlled-man/roborundiff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/remote-controlled-man/roborundiff?color=0d7668&amp;label=release"></a>
+  <a href="https://github.com/remote-controlled-man/roborundiff/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/remote-controlled-man/roborundiff/actions/workflows/test.yml/badge.svg?branch=main"></a>
+  <a href="pyproject.toml"><img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-32638a"></a>
+</p>
 
-**What changed when both runs scored zero?** In a [RoboTwin shoe-placement task](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed), both runs ended with `agent_end`. The first agent reported failure. The second reported success. A diff of scores and exit reasons would have missed it.
+<p align="center">
+  <a href="#quick-start">Quick start</a> · <a href="docs/workflows.md">Guides</a> · <a href="docs/formats.md">Formats</a> · <a href="docs/evidence.md">Cases</a> · <a href="README.zh-CN.md">中文</a>
+</p>
 
-```text
-place_shoe-randomized-016     Baseline     Candidate
-Evaluator                    failed       failed
-Agent claim                  failure      success
-Evidence                     event 142    event 136
-```
+[![500 LeRobot PushT episodes. Diffusion Policy gained 124 cases and lost 88 compared with VQ-BeT. The other 288 outcomes were unchanged.](docs/pusht.svg)](docs/workflows.md#replay-pusht)
+
+**The higher-scoring policy failed 88 cases the baseline solved.** Each mark is one [LeRobot PushT pair](docs/workflows.md#replay-pusht). The first minus sign is seed `100000`. VQ-BeT succeeded there. Diffusion Policy failed.
 
 ## Quick start
 
-With Git and Python 3.11+ on macOS or Linux, run the commands below in a new directory. After installation, the three demos work offline without a GPU, model, simulator, API key or dataset download.
+Try the [v0.2.0 release](https://github.com/remote-controlled-man/roborundiff/releases/tag/v0.2.0) in a Python 3.11+ virtual environment. The bundled demo needs no GPU, simulator, API key or dataset download.
 
 ```bash
-git clone https://github.com/remote-controlled-man/roborundiff.git
-cd roborundiff
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install .
+python -m pip install https://github.com/remote-controlled-man/roborundiff/releases/download/v0.2.0/roborundiff-0.2.0-py3-none-any.whl
 roborundiff demo
+```
+
+```text
+2 paired · 0 regressions · 0 gains · 2 new conflicts
+roborundiff-report/index.html
+```
+
+**Why two conflicts at the same score?** Neither agent completed either shoe task. Only the candidate reported success.
+
+```bash
 roborundiff report --open
 ```
 
-On Windows, create the environment with `py -m venv .venv` and activate it with `.venv\Scripts\Activate.ps1` in PowerShell. On a headless machine, copy the generated `roborundiff-report/` folder and open `index.html` locally.
+Select `place_shoe-randomized-016` in the report to compare [events 142 and 136](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed).
 
-![RoboRunDiff shows two RoboTwin episodes where the evaluator recorded a failure but the candidate agent claimed success](docs/review.png)
+![Offline RoboRunDiff report with two failed shoe tasks. The evidence pane separates the evaluator verdict, agent claim, end reason and source event.](docs/review.png)
 
-Each demo reconstructs two selected pairs. The table gives the results from the full public simulation logs. These are three separate comparisons.
+On a remote machine, copy `roborundiff-report/` and open `index.html` locally. For another demo, choose a fresh directory with `--out`.
 
-| Question | Offline demo | Full comparison |
-| --- | --- | --- |
-| Did a robot agent claim success after a failed task? | `roborundiff demo claims --out shoes` | [RoboTwin](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed) · 13 of 300 pairs contained a conflict on one side. Six had unchanged task outcomes. |
-| Did the same score hide a regression? | `roborundiff demo regression --out libero` | [LIBERO](docs/evidence.md#can-identical-success-rates-hide-regressions) · Across 900 pairs, 15 successes became failures and 8 failures became successes. Two ACT runs scored 99/100 on the same seed but failed different cases. |
-| Does the preferred decoder change under a call limit? | `roborundiff demo budget --out inkling` | [Inkling](docs/evidence.md#can-a-model-call-limit-change-the-preferred-decoder) · Across 2,000 pairs, the candidate gained 31 successes overall and lost 123 under an illustrative 130-call limit. |
+## Check your own runs
 
-## Check each change
-
-Run your usual short evaluation against a fixed set of scenarios. Keep the last reviewed run as a baseline. For a ten-episode LeRobot suite with per-task evidence, pass the two output directories directly.
+Keep a reviewed baseline. After changing the policy, prompt or controller, rerun the same scenarios with your evaluator. Pass **baseline first, candidate second**.
 
 ```bash
-roborundiff check runs/reference runs/candidate --expect 10
+roborundiff check runs/baseline runs/candidate --expect 10
 ```
 
-Run this after every change. It prints changed cases and source locations, creates no files and returns **1** on a regression or a new false success claim. **2** means the comparison is invalid or incomplete. Drop `--expect` if the suite size varies. Use `--markdown` for a [GitHub Actions summary](docs/workflows.md#github-actions). Use `diff` to save an interactive review.
+`check` writes no files. It prints up to five flagged cases and their source locations. Here `--expect 10` also catches two runs that both stopped after nine episodes.
 
-In [500 paired LeRobot PushT episodes](docs/workflows.md#replay-pusht), one policy had 36 more successes overall, yet lost 88 cases the other policy solved. A second pair of logs used disjoint seeds. The checker rejected that comparison. See the [LeRobot, OpenPI, LIBERO and RobotUse workflows](docs/workflows.md) for native inputs and experimental exports.
+| Input | How to compare |
+| --- | --- |
+| [LeRobot](docs/workflows.md#lerobot) | Pass `eval_info.json` files with per-episode seeds, or directories to include task instructions. For anonymous logs, verify the task and supply its name with `--task`. |
+| [JSON or JSONL](docs/formats.md#portable-episode-format) | Log a stable `case_id` and the evaluator's boolean `success`. Add `claim` only for explicit agent verdicts. |
+| [RoboTwin, LIBERO Imitation Study, Inkling](docs/formats.md#native-inputs) | Pass supported shards. RoboTwin Parquet needs DuckDB and both model selectors. |
+| [OpenPI](docs/workflows.md#openpi), [upstream LIBERO](docs/workflows.md#libero), [RobotUse](docs/workflows.md#robotuse) | [Experimental exporters](examples/) have fixture tests. Verification with complete paired runs is pending. |
 
-## Compare your own runs
+### One success each. What broke?
 
-Give each starting scenario a stable `case_id` and record the evaluator's boolean `success`. Include the agent's optional `claim` separately. This minimal example produces one new claim conflict and zero outcome regressions.
+Run this example in a fresh directory with Bash or Zsh. The rows change order between runs.
 
 ```bash
-printf '%s\n' '{"case_id":"shelf/19","success":false,"claim":"failure","model_calls":8}' > baseline.jsonl
-printf '%s\n' '{"case_id":"shelf/19","success":false,"claim":"success","model_calls":9}' > candidate.jsonl
-roborundiff diff baseline.jsonl candidate.jsonl --out review
+printf '%s\n' '{"case_id":"drawer/07","success":true,"claim":"success"}' \
+  '{"case_id":"cup/12","success":false,"claim":"failure"}' > base.jsonl
+printf '%s\n' '{"case_id":"cup/12","success":true,"claim":"success"}' \
+  '{"case_id":"drawer/07","success":false,"claim":"success"}' > next.jsonl
+
+roborundiff check base.jsonl next.jsonl --expect 2
+```
+
+```text
+2 paired · 1 regression · 1 gain · 1 new conflict
+Successes 1 → 1 · Explicit claims 2 → 2
+No recorded conditions. Verify the evaluation settings separately.
+`regression, new_conflict` · `drawer/07` · `base.jsonl:1` → `next.jsonl:2`
+`gain` · `cup/12` · `base.jsonl:2` → `next.jsonl:1`
+```
+
+The cup improved. The drawer regressed and the agent still claimed success. Both flags point to `next.jsonl:2`. This example exits with **1** as expected.
+
+## Use it in code review
+
+Exit **0** means complete overlap with neither a regression nor a new claim conflict. **1** means either finding is present. **2** means invalid input, incomplete coverage, an unexpected count or an I/O error.
+
+Use `check --markdown` for a [GitHub Actions summary](docs/workflows.md#github-actions). For noisy policies, keep findings advisory while blocking invalid comparisons. To inspect the example above, save the full report and open it locally.
+
+```bash
+roborundiff diff base.jsonl next.jsonl --out review
 roborundiff report review --open
 ```
 
-Use a fresh output directory for each comparison. Pass a file or a directory of run shards. JSON arrays and JSONL work with the standard library. For local Parquet support, run `python -m pip install '.[parquet]'` from the checkout.
+`diff` writes HTML, Markdown and [JSON](docs/architecture.md#json-contract-v1). Use a fresh output directory. Findings only affect its exit code with `--fail-on regression` or `--fail-on new-conflict`. Check reports for sensitive data before sharing.
 
-The [input guide](docs/formats.md) lists the portable schema and the native readers for LeRobot, Agent-as-Policy RoboTwin, LIBERO Imitation Study and Inkling-MuJoCo. Add `conditions` to compare settings such as step limits. Use `--max-calls 130` to count recorded successes within an inclusive per-episode limit. This calculation requires `model_calls` on both sides.
+## What the public logs show
 
-## Use in a pull request
+| Question | Finding | Offline sample |
+| --- | --- | --- |
+| Can the same score hide a regression? | [LIBERO Imitation Study](docs/evidence.md#can-identical-success-rates-hide-regressions) · Two ACT evaluations scored 99/100 on one seed and failed different cases. | `roborundiff demo regression --out libero` |
+| Can an agent claim success on a failed task? | [RoboTwin](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed) · Six new claim conflicts across 300 pairs. | `roborundiff demo claims --out shoes` |
+| Can a call limit reverse the result? | [Inkling](docs/evidence.md#can-a-model-call-limit-change-the-preferred-decoder) · Across 2,000 pairs, the candidate gained 31 successes overall and lost 123 under a 130-call limit. | `roborundiff demo budget --out inkling` |
 
-```bash
-roborundiff diff baseline/ candidate/ --out review-pr \
-  --fail-on regression --fail-on new-conflict
-```
+Each demo reconstructs two selected pairs. [Recheck all three comparisons](docs/evidence.md#reproduce-with-the-original-files) or [replay PushT](docs/workflows.md#replay-pusht).
 
-| File | What to do with it |
-| --- | --- |
-| `index.html` | Search and filter episodes, then inspect both verdicts and source locations offline. |
-| `report.md` | Share a PR summary with up to ten flagged pairs after checking for sensitive data. |
-| `report.json` | Inspect every paired case, condition difference and unmatched ID in [schema v1](docs/architecture.md#json-contract-v1). |
+**Limits.** Missing claims remain unknown. Matching seeds cannot prove identical simulator state. RoboRunDiff locates evidence. Finding the [53 mm unit error](docs/evidence.md#what-can-you-learn-from-the-underlying-tool-call) took human review.
 
-For `diff`, findings are advisory by default. Exit **0** means no selected gate fired. Exit **1** means a selected finding is present. Exit **2** means invalid input, incomplete coverage or an output error. Partial overlap still writes a report. Duplicate IDs and disjoint runs fail before writing.
+## Contributing
 
-A recorded regression can reflect a changed policy, evaluator or environment. A claim conflict tells you where to look. The [53 mm placement example](docs/evidence.md#what-can-you-learn-from-the-underlying-tool-call) shows how human review of the original tool call uncovered a unit error. The CLI does not infer physical causes or validate free-form reasoning.
-
-## Development
+From a source checkout, install the optional Parquet reader and run the tests.
 
 ```bash
 python -m pip install -e '.[parquet]'
 python -m unittest discover -s tests -v
 ```
 
-For the optional integration check, follow the [pinned data and reproduction instructions](docs/evidence.md#reproduce-with-the-original-files). The current evidence covers simulation logs. Hardware deployments and independent team onboarding remain unverified.
+Adding a reader? Follow the [identity and evidence contract](docs/architecture.md). Include a collision test, missing evidence and a verified comparison. Keep raw logs and private reports out of Git.
 
-To contribute a reader, start with the [identity and evidence contract](docs/architecture.md). Include a collision test, an example of missing evidence and the expected result for a known comparison. Please keep raw logs and generated reports out of contributions.
-
-[Apache License 2.0](LICENSE) applies to the software. [Dataset credits and terms](docs/evidence.md#source-credit-and-scope) apply separately.
+[Apache-2.0](LICENSE) covers the software. [Dataset terms](docs/evidence.md#source-credit-and-scope) apply separately.
