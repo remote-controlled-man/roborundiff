@@ -16,6 +16,10 @@ class Episode:
     notes: tuple[str, ...] = ()
 
     @property
+    def has_claim(self):
+        return self.claim in {"success", "failure"}
+
+    @property
     def conflict(self):
         return self.claim == "success" and not self.success
 
@@ -47,8 +51,10 @@ def compare(baseline, candidate, max_calls=None):
         flags = []
         if a.success and not b.success:
             flags.append("regression")
+        if a.has_claim and not b.has_claim:
+            flags.append("claim_loss")
         if b.conflict and not a.conflict:
-            flags.append("new_conflict")
+            flags.append("new_conflict" if a.success or a.has_claim else "first_observed_conflict")
         elif a.conflict and b.conflict:
             flags.append("persistent_conflict")
         elif a.conflict:
@@ -84,7 +90,9 @@ def compare(baseline, candidate, max_calls=None):
     summary = {
         "matched": len(pairs),
         "regressions": sum("regression" in p["flags"] for p in pairs),
+        "claim_losses": sum("claim_loss" in p["flags"] for p in pairs),
         "new_conflicts": sum("new_conflict" in p["flags"] for p in pairs),
+        "first_observed_conflicts": sum("first_observed_conflict" in p["flags"] for p in pairs),
     }
     summary["unknown_conditions"] = sum(
         not p["baseline"]["conditions"] and not p["candidate"]["conditions"] for p in pairs
@@ -95,13 +103,17 @@ def compare(baseline, candidate, max_calls=None):
         if p["baseline"]["conditions"] and not p["different_fields"] and "caution" not in p["flags"]
     ]
     summary.update(gains=sum("gain" in p["flags"] for p in pairs), same_conditions=len(same))
-    for side in ("baseline", "candidate"):
-        summary[f"{side}_claims"] = sum(p[side]["claim"] in {"success", "failure"} for p in pairs)
+    summary["both_claims"] = sum(left[k].has_claim and right[k].has_claim for k in common)
+    for side, index in (("baseline", left), ("candidate", right)):
+        summary[f"{side}_claims"] = sum(index[k].has_claim for k in common)
         summary[f"{side}_success"] = sum(p[side]["success"] for p in pairs)
         summary[f"{side}_same_success"] = sum(p[side]["success"] for p in same)
         summary[f"{side}_conflicts"] = sum(
             p[side]["claim"] == "success" and not p[side]["success"] for p in pairs
         )
+    summary["claim_coverage"] = {
+        side: summary[f"{side}_claims"] / len(common) for side in ("baseline", "candidate", "both")
+    }
     if max_calls is not None:
         if max_calls < 0:
             raise ValueError("max calls must be nonnegative")

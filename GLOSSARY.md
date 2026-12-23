@@ -1,0 +1,23 @@
+# Robot evaluation
+
+RoboRunDiff compares a baseline and a candidate on the same evaluation cases.
+
+## Language
+
+**Explicit claim**
+An agent's final judgment that a task succeeded or failed. An unknown judgment or absent statement provides no explicit claim.
+
+**Claim coverage**
+The fraction of matched cases with an explicit claim on a specified side or on both sides.
+
+**Claim conflict**
+The agent declares success on a task the evaluator marked as failed.
+
+**New conflict**
+A candidate conflict when the baseline task succeeded or the baseline explicitly reported failure. Either observation rules out a baseline conflict.
+
+**First observed conflict**
+A candidate conflict after a failed baseline with no explicit claim. The candidate conflict is known, but when it began is uncertain.
+
+**Claim loss**
+A case with an explicit baseline claim and no explicit candidate claim. This is a loss of evidence even if the task improved or another case gained a claim.

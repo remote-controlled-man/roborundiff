@@ -16,16 +16,30 @@ def _code(value):
     return "`" + text + "`"
 
 
-def _findings(summary):
-    def count(n, label):
-        return f"{n} {label}" + ("" if n == 1 else "s")
+def _findings(s):
+    def count(n, label, plural="s"):
+        return f"{n} {label}" + ("" if n == 1 else plural)
 
-    return " · ".join(
-        (
-            count(summary["regressions"], "regression"),
-            count(summary["gains"], "gain"),
-            count(summary["new_conflicts"], "new conflict"),
+    parts = [count(s["regressions"], "regression"), count(s["gains"], "gain")]
+    if s["candidate_claims"]:
+        parts.append(count(s["new_conflicts"], "new conflict"))
+    else:
+        parts.append("Candidate conflicts not assessable")
+    if s["first_observed_conflicts"]:
+        parts.append(
+            count(s["first_observed_conflicts"], "first observed conflict")
+            + " (baseline claim unavailable)"
         )
+    if s["claim_losses"]:
+        parts.append(count(s["claim_losses"], "claim loss", "es"))
+    return " · ".join(parts)
+
+
+def _coverage(s):
+    n = s["matched"]
+    return (
+        f"Claim coverage {s['baseline_claims']}/{n} → {s['candidate_claims']}/{n}"
+        f" · Both {s['both_claims']}/{n}"
     )
 
 
@@ -52,6 +66,8 @@ def markdown(data, saved=True):
         "",
         f"**{s['matched']} paired** · {_findings(s)}",
         "",
+        _coverage(s),
+        "",
         "| Successes | Baseline | Candidate |",
         "| --- | ---: | ---: |",
         f"| All paired ({s['matched']}) | {s['baseline_success']} | {s['candidate_success']} |",
@@ -76,9 +92,11 @@ def markdown(data, saved=True):
     if s["unknown_conditions"]:
         lines += ["", f"No recorded conditions for {s['unknown_conditions']} pair(s)."]
     if s["candidate_claims"] + s["baseline_claims"]:
+        baseline = s["baseline_conflicts"] if s["baseline_claims"] else "unavailable"
+        candidate = s["candidate_conflicts"] if s["candidate_claims"] else "unavailable"
         lines += [
             "",
-            f"Claimed success on failed episodes · {s['baseline_conflicts']} → {s['candidate_conflicts']}.",
+            f"Claimed success on failed episodes · {baseline} → {candidate}.",
             f"Explicit claims · {s['baseline_claims']} → {s['candidate_claims']}. Missing claims are unknown.",
         ]
     else:
@@ -123,7 +141,7 @@ def markdown(data, saved=True):
 
 def console(data, details):
     s = data["summary"]
-    result = f"{s['matched']} paired · {_findings(s)}"
+    result = f"{s['matched']} paired · {_findings(s)}\n{_coverage(s)}"
     if not details:
         return result
     lines = [
@@ -160,6 +178,8 @@ def ordered(data):
         key=lambda p: (
             "new_conflict" not in p["flags"],
             "regression" not in p["flags"],
+            "claim_loss" not in p["flags"],
+            "first_observed_conflict" not in p["flags"],
             "over_budget" not in p["flags"],
             not p["flags"],
             p["case_id"],

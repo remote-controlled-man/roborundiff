@@ -33,6 +33,7 @@ h2{font-size:18px;letter-spacing:-.02em}
 .metric .label{margin-bottom:5px}
 .metric.alert{background:#fff4ef;border-color:#f0cabb}
 .alert .number,.alert .label{color:var(--red)}
+#coverage{margin:-10px 0 20px;line-height:1.7;font-size:14px;color:var(--sea);font-weight:550}
 #notes{margin:-10px 0 22px;line-height:1.7}
 #notes:empty{display:none}
 #notes p, #notes details{padding:4px 12px;border-left:3px solid #b47b24;background:#fff7e6;overflow-wrap:anywhere}
@@ -81,6 +82,7 @@ footer{font-size:12px;color:var(--muted);margin-top:20px;line-height:1.7}
 <div class="label" id="scope"></div>
 <h1 id="title"></h1><p id="sub"></p>
 <div id="metrics" class="grid"></div>
+<div id="coverage"></div>
 <div id="notes" class="small"></div>
 <div class="work">
 <section class="box">
@@ -104,10 +106,15 @@ const arrow=(a,b)=>a+" → "+b;
 $("scope").textContent=(data.demo?"Selected examples":"Local comparison")+"   /   "+s.matched.toLocaleString()+" paired episodes";
 $("title").textContent=s.budget?"Success within "+s.budget.limit+" calls":
  s.new_conflicts?s.new_conflicts+(s.new_conflicts===1?" failed task reported as a success":" failed tasks reported as successes"):
- s.regressions?s.regressions+" "+(s.regressions===1?"regression":"regressions")+" across paired runs":"Paired evaluation results";
+ s.regressions?s.regressions+" "+(s.regressions===1?"regression":"regressions")+" across paired runs":
+ s.claim_losses?"Claim evidence lost":
+ s.first_observed_conflicts?"First observed conflict"+(s.first_observed_conflicts===1?"":"s"):"Paired evaluation results";
 $("sub").textContent=s.budget?"A success counts toward this limit only if the recorded run finished within the call budget.":
  s.new_conflicts?"These cases show a new disagreement between the candidate’s final claim and the evaluator.":
  s.regressions?"A regression is a baseline success that failed in the candidate run. Inspect the conditions before assigning a cause.":
+ s.claim_losses?"The candidate lacks a previously explicit verdict. Check the affected cases before trusting the change in conflict counts.":
+ s.first_observed_conflicts?"The candidate reported success on a failed task. The baseline also failed but has no explicit claim.":
+ !s.candidate_claims?"Review the task outcomes. There are no explicit candidate claims to check.":
  "Compare the evaluator’s decision against the final agent claim, one case at a time.";
 function metric(label,value,hint,alert=false){
  const box=add($("metrics"),"section","","metric"+(alert?" alert":""));
@@ -115,8 +122,13 @@ function metric(label,value,hint,alert=false){
 }
 metric("Task successes",arrow(s.baseline_success,s.candidate_success),"Baseline → Candidate");
 metric("Outcome changes",s.gains+s.regressions,s.gains+" gains · "+s.regressions+" losses");
-if(s.baseline_claims+s.candidate_claims)metric("Claim conflicts",arrow(s.baseline_conflicts,s.candidate_conflicts),s.new_conflicts+" new in candidate",s.new_conflicts>0);
-else metric("Agent claims","—","No explicit verdicts");
+const fraction=n=>n+"/"+s.matched;
+$("coverage").textContent="Claim coverage   "+arrow(fraction(s.baseline_claims),fraction(s.candidate_claims))+"  ·  Both "+fraction(s.both_claims);
+metric("Claim conflicts",arrow(s.baseline_claims?s.baseline_conflicts:"—",s.candidate_claims?s.candidate_conflicts:"—"),
+ s.candidate_claims?s.new_conflicts+" new · "+s.first_observed_conflicts+" first observed":"Candidate not assessable",
+ s.new_conflicts>0||s.first_observed_conflicts>0);
+if(s.claim_losses)add($("notes"),"p",s.claim_losses+" claim loss"+(s.claim_losses===1?"":"es")+" · Previously explicit verdicts are unavailable in the candidate.");
+if(s.first_observed_conflicts)add($("notes"),"p",s.first_observed_conflicts+" first observed conflict"+(s.first_observed_conflicts===1?"":"s")+" · The baseline claim is unavailable. The onset is unknown.");
 if(s.budget)metric("Within budget",arrow(s.budget.baseline,s.budget.candidate),"≤ "+s.budget.limit+" calls per case",s.budget.candidate<s.budget.baseline);
 else metric("Review conditions",s.matched-s.same_conditions,"Different, missing or flagged");
 if(s.unknown_conditions)add($("notes"),"p","No recorded conditions for "+s.unknown_conditions+" pair(s).");
@@ -127,9 +139,9 @@ for (const side of ["baseline","candidate"]){
  if(missing.length){
  const d=add($("notes"),"details","");add(d,"summary",missing.length+" only in "+side+" · excluded");add(d,"pre",missing.join("\n"));}
 }
-const names={new_conflict:"New claim conflict",baseline_conflict:"Baseline conflict",persistent_conflict:"Persistent conflict",regression:"Regression",gain:"Gain",over_budget:"Over budget",conditions:"Conditions differ",caution:"Pairing caution",end_change:"End reason changed"};
+const names={new_conflict:"New claim conflict",first_observed_conflict:"First observed conflict",claim_loss:"Claim loss",baseline_conflict:"Baseline conflict",persistent_conflict:"Persistent conflict",regression:"Regression",gain:"Gain",over_budget:"Over budget",conditions:"Conditions differ",caution:"Pairing caution",end_change:"End reason changed"};
 function badge(parent,key){
- add(parent,"span",names[key]||"No flagged change","tag "+(["new_conflict","regression","persistent_conflict","over_budget"].includes(key)?"bad":key==="gain"?"good":""));
+ add(parent,"span",names[key]||"No flagged change","tag "+(["new_conflict","first_observed_conflict","claim_loss","regression","persistent_conflict","over_budget"].includes(key)?"bad":key==="gain"?"good":""));
 }
 for (const [k,label] of Object.entries(names)){
  const n=data.pairs.filter(p=>p.flags.includes(k)).length;
@@ -158,6 +170,8 @@ function select(p,button){
  for(const k of p.different_fields)row(k,(c,r)=>c.textContent=Object.hasOwn(r.conditions,k)?String(r.conditions[k]):"—");
  row("Source",(c,r)=>c.textContent=r.source,"source");
  if(p.flags.includes("new_conflict"))add(box,"p","Review the final claim before using it to trigger the next action. The candidate’s evaluator recorded a failure.","callout");
+ if(p.flags.includes("first_observed_conflict"))add(box,"p","The baseline claim is unavailable. The candidate claimed success despite failure, but the same conflict may have existed before.","callout");
+ if(p.flags.includes("claim_loss"))add(box,"p","Claim evidence lost. The candidate verdict is unavailable. Check logging and unknown responses before interpreting a lower conflict count.","callout");
  if(p.flags.includes("over_budget"))add(box,"p","The candidate finished successfully after the selected call limit.","callout");
  for(const note of new Set(runs.flatMap(r=>r.notes)))add(box,"p",note,"callout");
  if(runs.some(r=>Object.keys(r.conditions).length)){

@@ -32,6 +32,8 @@ def _canonical(row, source, notes=()):
     case = row["case_id"]
     if not isinstance(case, str) or not case.strip():
         raise ValueError("expected nonempty case_id")
+    if row.get("success") is None:
+        raise ValueError("missing evaluator outcome (success must be boolean)")
     if type(row["success"]) is not bool:
         raise ValueError("success must be boolean")
     if row.get("claim") not in (None, "success", "failure", "unknown"):

@@ -23,7 +23,23 @@ roborundiff check runs/reference runs/candidate --expect 10
 3. If a case changed, go to the two source locations. For all cases run `roborundiff diff runs/reference runs/candidate --out review-42` and open `review-42/index.html`. Look at changed conditions, missing claims and unpaired IDs before attributing a change to the policy.
 4. Rerun unstable cases together with an unchanged control. Use the full benchmark and repeated seeds for performance decisions. Promote a new baseline through review and keep the old one available.
 
-`check` returns **0** for full observed overlap without regressions or new conflicts, **1** for either finding and **2** for invalid evidence, mismatched coverage, an unexpected count or an I/O error. A gain cannot cancel a regression. A persistent conflict, changed condition, unavailable claim or call-budget overrun is advisory. `--expect` checks cardinality. Replacing the same case on both sides with another case still requires an independent case list to detect.
+`check` returns **0** for full observed overlap without regressions, new conflicts or claim loss, **1** for any of these findings and **2** for invalid evidence, mismatched coverage, an unexpected count or an I/O error. A gain cannot cancel a regression. A first observed or persistent conflict, changed condition or call-budget overrun alone is advisory. `--expect` checks cardinality. Replacing the same case on both sides with another case still requires an independent case list to detect.
+
+## Claim coverage
+
+Read the counts before comparing conflicts. For example, `Claim coverage 47/300 → 32/300 · Both 9/300` means only nine cases have explicit agent verdicts in both runs. On 38 cases an existing verdict disappeared. The net decrease of 15 hides 23 newly recorded claims on other cases. [RoboTwin evidence](evidence.md#can-an-agent-report-success-when-the-robot-failed)
+
+Starting with 0.2.1, `check` treats each lost explicit verdict as a finding. This also applies when a task improves. Check the logger and any explicit abstentions before attributing a loss to the agent. Missing or `unknown` on both sides leaves the task comparison usable. A missing evaluator result still invalidates the input.
+
+If a candidate claims success despite failure, a successful baseline or an explicit baseline failure claim rules out a previous conflict. If the baseline failed without an explicit claim, the conflict is first observed. Review it even when `check` returns 0. To require review of all four findings, use a fresh report directory and repeat the flag.
+
+```bash
+roborundiff diff runs/reference runs/candidate --out review-42 \
+  --fail-on regression --fail-on new-conflict \
+  --fail-on claim-loss --fail-on first-observed-conflict
+```
+
+For the 0.2.0 finding policy, select regression, new-conflict and first-observed-conflict only. `diff` checks unmatched keys automatically. Use `check --expect` separately to verify a planned count.
 
 ## LeRobot
 

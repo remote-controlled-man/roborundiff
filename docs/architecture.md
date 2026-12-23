@@ -20,7 +20,7 @@ The default readers retain one index per side. For N input rows and M matched ke
 
 ## Contract before implementation
 
-`roborundiff check BASELINE CANDIDATE` prints a short review without creating files. `--markdown` selects a job summary. The two default checks cover regressions and new conflicts. `--expect N` also rejects an unexpected pair count. `roborundiff diff BASELINE CANDIDATE --out NEW_DIR` saves all evidence with opt-in gates. A directory means its immediate supported files, sorted by filename. A prepared directory holds one run or one RoboTwin split. The [input contract](formats.md) defines the keys, optional evidence and source locations. A caller controls the direction. Different model labels are not evidence of chronological order.
+`roborundiff check BASELINE CANDIDATE` prints a short review without creating files. `--markdown` selects a job summary. The default checks cover regressions, new conflicts and claim loss. See the [glossary](../GLOSSARY.md). `--expect N` also rejects an unexpected pair count. `roborundiff diff BASELINE CANDIDATE --out NEW_DIR` saves all evidence with opt-in gates. A directory means its immediate supported files, sorted by filename. A prepared directory holds one run or one RoboTwin split. The [input contract](formats.md) defines the keys, optional evidence and source locations. A caller controls the direction. Different model labels are not evidence of chronological order.
 
 The report producer writes UTF-8 files to a temporary sibling directory, then renames that directory into place. A single writer owns each destination. Existing destinations are rejected. A partial-coverage report is deliberately retained and the process exits 2. No common keys, malformed input, or ambiguous identity fail before writing. Conditions can affect interpretation without making identity ambiguous. They do not silently remove pairs or suppress CI gates.
 
@@ -30,6 +30,7 @@ The report producer writes UTF-8 files to a temporary sibling directory, then re
 - `only_baseline` and `only_candidate` are sorted ID lists. Each member of the intersection appears once in `pairs`. No imputation. An expected count can expose identical omissions. Verifying exact membership against a planned suite still requires an external manifest.
 - A pair includes `case_id`, both normalized episodes with `source`, `flags` and `different_fields`. A source is a local locator. The caller retains the raw data, program version and configuration needed to reproduce an experiment.
 - `summary` contains paired counts and per-side successes, explicit claims, conflicts and successes in the matching-condition subset. `same_conditions` counts nonempty equal condition maps without known pairing cautions. `unknown_conditions` counts pairs where both maps are empty. A key or type difference is reported. Absent metadata cannot establish equivalence.
+- Since 0.2.1, `both_claims` counts pairs with explicit success or failure on both sides. `claim_coverage` stores the fractions `baseline`, `candidate` and `both` over `matched`. A side with zero explicit claims has zero recorded conflicts and no assessable claims. `claim_losses` counts losses per pair, independently of the net coverage change.
 - For a call limit L, `budget` counts successful episodes with recorded calls ≤ L in the full intersection. `same_budget` uses the matching-condition subset. L is inclusive. Missing counts on any paired row invalidate this calculation.
 - Additional fields may appear within v1. Readers should ignore unfamiliar fields and reject unknown schema versions. A change to identity, outcome meaning or denominators requires a new version and fresh comparisons from raw runs. There is no automatic historical rewrite.
 
@@ -38,13 +39,15 @@ The report producer writes UTF-8 files to a temporary sibling directory, then re
 | Flag | Rule |
 | --- | --- |
 | `gain`, `regression` | Failure → success or success → failure |
-| `new_conflict` | Candidate explicitly claims success on evaluator failure, with no such recorded conflict on the baseline |
+| `new_conflict` | Candidate claims success despite failure and the baseline either succeeded or explicitly reported failure |
+| `first_observed_conflict` | Candidate claims success despite failure and the baseline failed with absent, null or unknown claim |
+| `claim_loss` | Explicit baseline claim becomes absent, null or unknown, regardless of outcome |
 | `persistent_conflict`, `baseline_conflict` | Both sides conflict, or only the baseline conflicts |
 | `conditions`, `caution` | Recorded fields differ, or the reader knows of a pairing limitation |
 | `end_change` | Recorded end reasons differ, including a missing value on one side |
 | `over_budget` | Candidate succeeded and exceeded the selected call limit |
 
-A baseline without a claim can still precede a new **recorded** conflict. A disappearing conflict can reflect missing evidence. Counts measure recorded events. They cannot establish general self-assessment accuracy. Every gate evaluates all paired rows. Exit 2 takes priority over exit 1.
+In 0.2.0, `new_conflicts` included every candidate conflict outside the recorded baseline set. In 0.2.1 that set splits into `new_conflicts` and `first_observed_conflicts`. Add them to compare with old counts. A disappearing conflict can reflect missing evidence. Check for `claim_loss` alongside `baseline_conflict`. Counts measure recorded events. They cannot establish general self-assessment accuracy. Every gate evaluates all paired rows. Exit 2 takes priority over exit 1.
 
 ## Modules and data flow
 

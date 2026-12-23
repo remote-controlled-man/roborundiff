@@ -11,6 +11,12 @@ from .read import read_run
 from .report import console, markdown, markdown_error, write_review
 
 DEFAULT = Path("roborundiff-report")
+GATES = {
+    "regression": "regressions",
+    "new-conflict": "new_conflicts",
+    "claim-loss": "claim_losses",
+    "first-observed-conflict": "first_observed_conflicts",
+}
 
 
 def _parser():
@@ -36,18 +42,18 @@ def _parser():
     check = commands.add_parser(
         "check",
         parents=[inputs],
-        help="Check for regressions and new claim conflicts without writing files",
+        help="Check for regressions, new conflicts and lost claims without writing files",
     )
     check.add_argument("--markdown", action="store_true", help="Print a Markdown job summary")
     check.add_argument(
         "--expect", type=int, help="Require this exact number of pairs in the fixed suite"
     )
-    check.set_defaults(fail_on=["regression", "new-conflict"], out=None)
+    check.set_defaults(fail_on=["regression", "new-conflict", "claim-loss"], out=None)
     diff = commands.add_parser("diff", parents=[inputs], help="Compare local files or directories")
     diff.add_argument(
         "--fail-on",
         action="append",
-        choices=("regression", "new-conflict"),
+        choices=tuple(GATES),
         default=[],
         help="Exit 1 for this finding. Repeat for multiple policies.",
     )
@@ -108,10 +114,7 @@ def main(argv=None):
         if review["only_baseline"] or review["only_candidate"]:
             print("Incomplete coverage. Check unmatched cases.", file=sys.stderr)
             return 2
-        return int(
-            ("regression" in args.fail_on and s["regressions"] > 0)
-            or ("new-conflict" in args.fail_on and s["new_conflicts"] > 0)
-        )
+        return int(any(s[GATES[gate]] for gate in args.fail_on))
     except (ValueError, OSError, webbrowser.Error) as e:
         if args.command == "check" and args.markdown:
             print(markdown_error(e))

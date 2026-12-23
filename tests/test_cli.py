@@ -21,6 +21,90 @@ class CommandTest(unittest.TestCase):
             text=True,
         )
 
+    def test_missing_claim_is_a_check_finding_and_optional_diff_gate(self):
+        a, b = self.root / "a.json", self.root / "b.json"
+        a.write_text('[{"case_id":"tower","success":false,"claim":"success"}]')
+        b.write_text('[{"case_id":"tower","success":false}]')
+        lost = self.invoke("check", a, b)
+        self.assertEqual(lost.returncode, 1, lost.stdout)
+        self.assertIn("claim_loss", lost.stdout)
+        self.assertEqual(self.invoke("check", a, b, "--expect", "2").returncode, 2)
+        self.assertEqual(self.invoke("diff", a, b, "--out", self.out).returncode, 0)
+        gated = self.invoke("diff", a, b, "--out", self.root / "gated", "--fail-on", "claim-loss")
+        self.assertEqual(gated.returncode, 1, gated.stderr)
+
+    def test_first_observed_is_advisory_unless_selected(self):
+        a, b = self.root / "a.json", self.root / "b.json"
+        a.write_text('[{"case_id":"tower","success":false,"claim":"unknown"}]')
+        b.write_text('[{"case_id":"tower","success":false,"claim":"success"}]')
+        check = self.invoke("check", a, b)
+        self.assertEqual(check.returncode, 0, check.stdout)
+        self.assertIn("first_observed_conflict", check.stdout)
+        regular = self.invoke("diff", a, b, "--out", self.out, "--fail-on", "new-conflict")
+        self.assertEqual(regular.returncode, 0, regular.stderr)
+        strict = self.invoke(
+            "diff",
+            a,
+            b,
+            "--out",
+            self.root / "strict",
+            "--fail-on",
+            "regression",
+            "--fail-on",
+            "first-observed-conflict",
+        )
+        self.assertEqual(strict.returncode, 1, strict.stderr)
+
+    def test_reports_distinguish_unassessable_claims_from_zero_conflicts(self):
+        path = self.root / "none.json"
+        path.write_text(
+            '[{"case_id":"x","success":false},{"case_id":"y","success":false,"claim":"unknown"}]'
+        )
+        for args in [
+            ("check", path, path),
+            ("check", path, path, "--markdown"),
+            ("diff", path, path, "--out", self.out),
+        ]:
+            result = self.invoke(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Claim coverage 0/2 → 0/2 · Both 0/2", result.stdout)
+            self.assertIn("not assessable", result.stdout)
+            self.assertNotIn("0 new conflicts", result.stdout)
+        self.assertIn("not assessable", (self.out / "report.md").read_text())
+
+    def test_first_observation_and_loss_are_explained_before_truncation(self):
+        a, b = self.root / "a.json", self.root / "b.json"
+        old = [{"case_id": str(i), "success": False} for i in range(12)]
+        a.write_text(json.dumps(old + [{"case_id": "z", "success": False, "claim": "success"}]))
+        b.write_text(
+            json.dumps(
+                [dict(row, success=True) for row in old] + [{"case_id": "z", "success": False}]
+            )
+        )
+        for option in ([], ["--markdown"]):
+            lost = self.invoke("check", a, b, *option)
+            self.assertIn("1 claim loss", lost.stdout)
+            self.assertIn("b.json[12]", lost.stdout)
+        b.write_text('[{"case_id":"z","success":false}]')
+        a.write_text('[{"case_id":"z","success":false,"claim":"success"}]')
+        for option in ([], ["--markdown"]):
+            seen = self.invoke("check", b, a, *option)
+            self.assertIn("1 first observed conflict", seen.stdout)
+            self.assertIn("baseline claim unavailable", seen.stdout)
+            self.assertIn("Claim coverage 0/1 → 1/1 · Both 0/1", seen.stdout)
+
+    def test_missing_claim_cannot_display_as_a_resolved_conflict(self):
+        a, b = self.root / "a.json", self.root / "b.json"
+        a.write_text('[{"case_id":"tower","success":false,"claim":"success"}]')
+        b.write_text('[{"case_id":"tower","success":false,"claim":"unknown"}]')
+        md = self.invoke("check", a, b, "--markdown")
+        self.assertIn("1 → unavailable", md.stdout)
+        self.assertIn("claim loss", md.stdout)
+        b.write_text('[{"case_id":"tower","claim":"success"}]')
+        invalid = self.invoke("check", a, b, "--markdown")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertIn("missing evaluator outcome", invalid.stdout)
+
     def test_pr_review_handles_adversarial_case_ids_and_ci(self):
         base, new = self.root / "a.json", self.root / "b.json"
         case = "</script><img src=x>\\ | \n @all"

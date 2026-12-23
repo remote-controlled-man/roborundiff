@@ -28,6 +28,7 @@ roborundiff demo
 
 ```text
 2 paired · 0 regressions · 0 gains · 2 new conflicts
+Claim coverage 2/2 → 2/2 · Both 2/2
 roborundiff-report/index.html
 ```
 
@@ -75,6 +76,7 @@ roborundiff check base.jsonl next.jsonl --expect 2
 
 ```text
 2 paired · 1 regression · 1 gain · 1 new conflict
+Claim coverage 2/2 → 2/2 · Both 2/2
 Successes 1 → 1 · Explicit claims 2 → 2
 No recorded conditions. Verify the evaluation settings separately.
 `regression, new_conflict` · `drawer/07` · `base.jsonl:1` → `next.jsonl:2`
@@ -85,7 +87,15 @@ No recorded conditions. Verify the evaluation settings separately.
 
 ## 用于代码评审
 
-`check` 返回 **0** 表示完整配对且没有退步或新增自评冲突，**1** 表示至少出现其中一项，**2** 表示输入无效、覆盖不全、数量不符或读写出错。
+**是 Agent 变了，还是日志变了？** 从 v0.2.1 起，报告列出两侧有明确自评的场景数和已配对总数。`Both` 表示两次都有明确自评的场景数。候选侧完全没有明确自评时，报告显示 `not assessable`（无法判断）。
+
+| 同一场景发生的变化 | 判定 | `check` |
+| --- | --- | --- |
+| 候选任务失败却自报成功。基线任务成功，或基线明确自报失败。 | 新增冲突 | 1 |
+| 候选同样存在冲突，但基线任务失败，且没有明确自评。 | 首次观察到冲突 | 仅提醒 |
+| 基线有明确自评，候选缺失自评或返回 `unknown`。 | 自评证据丢失 | 1 |
+
+任务退步也返回 **1**。没有阻断项时返回 **0**。输入无效、配对不完整、数量不符或读写错误优先返回 **2**。
 
 用 `check --markdown` 生成 [GitHub Actions 任务摘要](docs/workflows.md#github-actions)。如果策略波动较大，建议先把场景变化作为提醒，无效比较仍然阻止通过。可用下面的命令保存上例的完整证据。
 
@@ -94,14 +104,14 @@ roborundiff diff base.jsonl next.jsonl --out review
 roborundiff report review --open
 ```
 
-`diff` 会在新目录中生成 HTML、Markdown 和[完整 JSON](docs/architecture.md#json-contract-v1)。默认只报告发现，加上 `--fail-on regression` 或 `--fail-on new-conflict` 可让相应问题影响退出码。分享前请检查报告中的敏感信息。
+`diff` 会在新目录中生成 HTML、Markdown 和[完整 JSON](docs/architecture.md#json-contract-v1)。默认只报告发现。通过 `--fail-on` [选择阻断项](docs/workflows.md#claim-coverage)，包括 `claim-loss` 和 `first-observed-conflict`。分享前请检查报告中的敏感信息。
 
 ## 公开记录中发现了什么
 
 | 开发者关心的问题 | 实际发现 | 离线示例 |
 | --- | --- | --- |
 | 同分会掩盖退步吗？ | [LIBERO Imitation Study](docs/evidence.md#can-identical-success-rates-hide-regressions) · 同一种子下，ACT 两次都是 99/100，失败的场景却不同。 | `roborundiff demo regression --out libero` |
-| 任务失败后，Agent 会自报成功吗？ | [RoboTwin](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed) · 300 对记录中，候选版本新增了 6 条自评冲突。 | `roborundiff demo claims --out shoes` |
+| 任务失败后，Agent 会自报成功吗？ | [RoboTwin](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed) · 300 对记录中，候选版本有 6 条冲突，3 条确认新增，3 条首次观察到。 | `roborundiff demo claims --out shoes` |
 | 限制调用次数，会改变结论吗？ | [Inkling](docs/evidence.md#can-a-model-call-limit-change-the-preferred-decoder) · 2,000 对记录中，候选解码器总体多成功 31 次，限定每局最多调用 130 次后少成功 123 次。 | `roborundiff demo budget --out inkling` |
 
 每个演示只重建两对精选案例。你可以[复算以上三组对比](docs/evidence.md#reproduce-with-the-original-files)，或单独[复算 PushT](docs/workflows.md#replay-pusht)。

@@ -60,6 +60,11 @@ def check(root, output):
                 "baseline_conflicts",
                 "candidate_conflicts",
                 "new_conflicts",
+                "first_observed_conflicts",
+                "baseline_claims",
+                "candidate_claims",
+                "both_claims",
+                "claim_losses",
             )
         },
         {
@@ -69,7 +74,24 @@ def check(root, output):
             "candidate_success": 187,
             "baseline_conflicts": 7,
             "candidate_conflicts": 6,
-            "new_conflicts": 6,
+            "new_conflicts": 3,
+            "first_observed_conflicts": 3,
+            "baseline_claims": 47,
+            "candidate_claims": 32,
+            "both_claims": 9,
+            "claim_losses": 38,
+        },
+    )
+    test.assertEqual(
+        {
+            json.loads(p["case_id"].split("/", 1)[1])[0]
+            for p in robot["pairs"]
+            if "first_observed_conflict" in p["flags"]
+        },
+        {
+            "open_microwave-randomized-016",
+            "place_fan-randomized-016",
+            "place_phone_stand-clean-016",
         },
     )
     same_failures = [

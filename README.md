@@ -28,6 +28,7 @@ roborundiff demo
 
 ```text
 2 paired · 0 regressions · 0 gains · 2 new conflicts
+Claim coverage 2/2 → 2/2 · Both 2/2
 roborundiff-report/index.html
 ```
 
@@ -75,6 +76,7 @@ roborundiff check base.jsonl next.jsonl --expect 2
 
 ```text
 2 paired · 1 regression · 1 gain · 1 new conflict
+Claim coverage 2/2 → 2/2 · Both 2/2
 Successes 1 → 1 · Explicit claims 2 → 2
 No recorded conditions. Verify the evaluation settings separately.
 `regression, new_conflict` · `drawer/07` · `base.jsonl:1` → `next.jsonl:2`
@@ -85,7 +87,15 @@ The cup improved. The drawer regressed and the agent still claimed success. Both
 
 ## Use it in code review
 
-Exit **0** means complete overlap with neither a regression nor a new claim conflict. **1** means either finding is present. **2** means invalid input, incomplete coverage, an unexpected count or an I/O error.
+**Did the agent change, or did the logs change?** In v0.2.1, claim coverage shows how many matched cases have an explicit verdict on each side. `Both` counts cases with verdicts in both runs. With no candidate claims, the report says `not assessable`.
+
+| What happened on one case | Finding | `check` |
+| --- | --- | --- |
+| The candidate claims success despite failure. The baseline succeeded or explicitly reported failure. | New conflict | 1 |
+| Same candidate conflict, but the baseline failed without an explicit claim. | First observed conflict | Advisory |
+| The baseline had an explicit claim. The candidate omitted it or reported `unknown`. | Claim loss | 1 |
+
+A task regression also returns **1**. With no blocking findings, `check` returns **0**. Invalid input, incomplete pairing, an unexpected count or an I/O error take precedence and return **2**.
 
 Use `check --markdown` for a [GitHub Actions summary](docs/workflows.md#github-actions). For noisy policies, keep findings advisory while blocking invalid comparisons. To inspect the example above, save the full report and open it locally.
 
@@ -94,14 +104,14 @@ roborundiff diff base.jsonl next.jsonl --out review
 roborundiff report review --open
 ```
 
-`diff` writes HTML, Markdown and [JSON](docs/architecture.md#json-contract-v1). Use a fresh output directory. Findings only affect its exit code with `--fail-on regression` or `--fail-on new-conflict`. Check reports for sensitive data before sharing.
+`diff` writes HTML, Markdown and [JSON](docs/architecture.md#json-contract-v1). Use a fresh output directory. [Choose gates](docs/workflows.md#claim-coverage) with `--fail-on`, including `claim-loss` and `first-observed-conflict`. Check reports for sensitive data before sharing.
 
 ## What the public logs show
 
 | Question | Finding | Offline sample |
 | --- | --- | --- |
 | Can the same score hide a regression? | [LIBERO Imitation Study](docs/evidence.md#can-identical-success-rates-hide-regressions) · Two ACT evaluations scored 99/100 on one seed and failed different cases. | `roborundiff demo regression --out libero` |
-| Can an agent claim success on a failed task? | [RoboTwin](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed) · Six new claim conflicts across 300 pairs. | `roborundiff demo claims --out shoes` |
+| Can an agent claim success on a failed task? | [RoboTwin](docs/evidence.md#can-an-agent-report-success-when-the-robot-failed) · Of six candidate conflicts in 300 pairs, three were new and three were first observed. | `roborundiff demo claims --out shoes` |
 | Can a call limit reverse the result? | [Inkling](docs/evidence.md#can-a-model-call-limit-change-the-preferred-decoder) · Across 2,000 pairs, the candidate gained 31 successes overall and lost 123 under a 130-call limit. | `roborundiff demo budget --out inkling` |
 
 Each demo reconstructs two selected pairs. [Recheck all three comparisons](docs/evidence.md#reproduce-with-the-original-files) or [replay PushT](docs/workflows.md#replay-pusht).
