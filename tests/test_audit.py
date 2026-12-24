@@ -256,3 +256,80 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(self.audit(1, "--baseline", self.base)["resolved"], 0)
         self.current.write_text('[{"case_id":"a","success":false,"claim":"failure"}]')
         self.assertEqual(self.audit(0, "--baseline", self.base)["resolved"], 1)
+
+    def test_independent_schedule_and_repair(self):
+        import tomllib
+
+        config = self.root / "eval.toml"
+        config.write_text(
+            'version=1\nrequire=["steps"]\n[matrix]\npattern="{goal}/{episode}"\ngoal=["g"]\nepisode=[0,1,2]\n[directories]\nout=["g"]'
+        )
+        (self.root / "out" / "g").mkdir(parents=True)
+        self.invoke(0, "plan", "--config", config)
+        self.invoke(2, "plan", "--config", config)
+        plan = tomllib.loads(self.plan.read_text())
+        self.assertEqual(
+            plan,
+            {
+                "version": 1,
+                "cases": ["g/0", "g/1", "g/2"],
+                "require": ["steps"],
+                "directories": {"out": ["g"]},
+            },
+        )
+        rows = [{"case_id": f"g/{i}", "success": False, "steps": 2} for i in range(3)]
+        self.base.write_text(json.dumps(rows[:2]))
+        self.current.write_text(json.dumps(rows[1:2]))
+        report = self.audit(1, "--baseline", self.base)
+        self.assertEqual((report["blocking"], report["new"], report["inherited"]), (2, 1, 1))
+        self.assertIn(
+            "block · inherited · missing_case",
+            self.invoke(
+                1, "audit", self.current, "--baseline", self.base, "--plan", config, "--markdown"
+            ),
+        )
+        self.current.write_text(json.dumps(rows))
+        repaired = self.audit(0, "--baseline", self.base)
+        self.assertEqual([x["case_id"] for x in repaired["resolved_findings"]], ["g/2"])
+        self.assertIn(
+            "g/2", self.invoke(0, "audit", self.current, "--baseline", self.base, "--plan", config)
+        )
+
+    def test_schedule_validation(self):
+        from roborundiff import assert_audit
+
+        self.current.write_text('[{"case_id":"a","success":true}]')
+        for matrix in (
+            {"pattern": "{x}", "x": [True]},
+            {"pattern": "{x}", "x": [1, "1"]},
+            {"pattern": "{x.name}", "x": [1]},
+            {"pattern": "{x}", "x": [1], "y": [2]},
+            {"kind": "lerobot", "task": "x", "n_episodes": 10**12, "start_seed": 1},
+        ):
+            with self.assertRaisesRegex(AssertionError, "Invalid audit"):
+                assert_audit(self.current, plan={"version": 1, "matrix": matrix})
+        plan = {"version": 1, "matrix": {"pattern": "{task}", "task": ["a"]}}
+        self.assertEqual(assert_audit(self.current, plan=plan)["status"], "pass")
+        self.assertIn("matrix", plan)
+
+    def test_deleted_archive_is_not_repaired(self):
+        import zipfile
+
+        folder = self.root / "base" / "shards"
+        folder.mkdir(parents=True)
+        (folder.parent / "rows.json").write_text('[{"case_id":"a","success":true}]')
+        self.current.write_bytes((folder.parent / "rows.json").read_bytes())
+        with zipfile.ZipFile(folder / "one.npz", "w") as z:
+            z.writestr("other.npy", "x")
+        self.plan.write_text('version=1\n[npz]\nshards=["obs"]')
+        r = self.audit(1, "--baseline", folder.parent / "rows.json")
+        self.assertEqual(r["resolved"], 0)
+
+    def test_legacy_unidentified_results_do_not_invent_new_losses(self):
+        self.plan.write_text('version=1\ntask="push"\ncases=["a","b"]')
+        self.current.write_text('{"successes":[true,false]}')
+        self.base.write_bytes(self.current.read_bytes())
+        r = self.audit(1, "--baseline", self.base)
+        self.assertEqual((r["blocking"], r["new"], r["inherited"]), (1, 0, 2))
+        self.assertEqual(r["findings"][0]["unverified_ids"], ["a", "b"])
+        self.assertNotIn("missing_case", str(r))

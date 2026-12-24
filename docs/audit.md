@@ -2,6 +2,10 @@
 
 Use `audit` when the output may change and you need to know **which evidence disappeared**. Use `replay` when every recorded fact in a small fixture should stay the same. Both run locally with Python 3.11+.
 
+## Start with the evaluation schedule
+
+[Define expected IDs from the test configuration](native-audit.md) before the evaluator writes any results. A matrix works directly with `--plan` or `assert_audit`. [Read the seven-project results](validation-0.6.md) for a case where a complete run looked like a regression.
+
 ## Start with one trusted run
 
 Run your evaluator, review the expected scenario IDs and save them once. You can also write the TOML before evaluation. Keep one plan per suite. Always pass the plan explicitly.
@@ -70,7 +74,7 @@ Paths start at the run directory or the input file's parent. Use relative paths 
 | `block` | 1 | Case list violation, lost coverage, newly missing required evidence, confirmed conflict, lost explicit claim or success → failure. |
 | `invalid` | 2 | Malformed plan, unreadable run, inconsistent totals, ambiguous IDs or corrupt archive directory. |
 
-`--markdown` shows up to 20 examples with blocking findings first. `--json` returns all `findings` with `code`, `severity`, `case_id` (or affected path or task), `field`, `source` and `inherited`. Counts are per finding. Two changed conditions on one case yield two warnings. `paired` counts shared IDs and is null without a parent. `unpaired` counts current rows lacking a stable identity. A resolved finding does not certify a performance gain.
+`--markdown` shows up to 20 examples with blocking findings first. `--json` returns all `findings` with `code`, `severity`, `case_id` (or affected path or task), `field`, `source` and `inherited`. Counts are per finding. Two changed conditions on one case yield two warnings. `paired` counts shared IDs and is null without a parent. `unpaired` counts current rows lacking a stable identity. With a baseline, `new` counts findings that are not inherited. It is null otherwise. `resolved_findings` identifies the subject, code and field behind each resolution. The summary shows up to ten resolutions. With stable identities on both sides, a restored planned ID counts as a resolution even when its outcome is failure. An inherited case-list violation still blocks. Anonymous results under a case list produce a blocking `unplanned_unpaired` with `unverified_ids`. It cannot establish which cases were skipped.
 
 An explicit success claim against evaluator failure is a conflict. If a paired failed parent had no explicit claim, the conflict is first-observed and advisory. With a baseline, losing an explicit claim blocks even if a termination reason is available. Use `check --integrity` for a different policy on explained losses. Conditions alone are advisory. They cannot establish causation or cancel other findings.
 
@@ -91,7 +95,7 @@ def test_robot_evidence():
 In a read-only job with Python 3.11+ after checkout, restore the parent run from a trusted source. Generate current output in a fresh directory. Keep the plan under review. The Action uses the same exit codes and writes a job summary.
 
 ```yaml
-- uses: remote-controlled-man/roborundiff@v0.5.0
+- uses: remote-controlled-man/roborundiff@v0.6.0
   with:
     mode: audit
     run: runs/current
@@ -100,6 +104,8 @@ In a read-only job with Python 3.11+ after checkout, restore the parent run from
 ```
 
 ## What we tested
+
+The following pilot covers 0.5.0. See the [0.6.0 follow-up](validation-0.6.md) for the larger comparison.
 
 We replayed 12 selected changes against their direct parents on CPU. The 22 distinct source revisions include two extra tip checks. We ran each project's relevant tests alone and again with the assertion. These are local integrations. No model, robot or full benchmark ran.
 

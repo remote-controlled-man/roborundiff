@@ -46,16 +46,28 @@ roborundiff report --open
 
 ## 检查一次 PR
 
-**两次评测都少跑了同一局，怎么发现？** 在 [OpenPI 复现项目的对照实验](docs/audit.md#what-we-tested)中，两侧同时少了一条轨迹。原本都是 2/4，配对后变成了 2/3 对 1/3。只对比两边剩下的 ID，无法发现少了哪局。
+**成功率从 100% 降到 25%，这次 PR 该拦吗？** 在 [Meta-World 的回归测试](docs/validation-0.6.md)里，旧版只统计了最快环境完成的 3 局，恰好全赢。修复后统计了全部 12 局。仅对照父版本，工具会把补回的 9 局判为多跑。
 
-用一份完整、可信的运行结果执行**一次** `plan`，核对 ID 后把清单提交到仓库。每次修改代码后，让评测器重新生成当前结果，再运行 `audit`。
+在评测开始前，把任务安排写进 `roborundiff.toml`。这里假设评测器记录了 `goal-1/episode-1` 这样的稳定 ID。
+
+```toml
+version = 1
+[matrix]
+pattern = "goal-{goal}/episode-{episode}"
+goal = [1, 2, 3, 4]
+episode = [1, 2, 3]
+```
 
 ```sh
-roborundiff plan runs/base --out roborundiff.toml
 roborundiff audit runs/current --baseline runs/base --plan roborundiff.toml
 ```
 
-清单只固定场景，允许结果变化。加上 `--baseline` 后，还会检查成功变失败、新的自评冲突和自评丢失。历史冲突会提示并放行。如果策略有随机性，可以去掉基线，只检查场景和证据是否完整。
+```text
+RoboRunDiff audit · PASS · 12 episodes · 3 paired
+0 blocking · 0 warnings · 0 inherited · 9 resolved · 0 new
+```
+
+报告会列出补回的 9 个 ID。两次都没跑的计划用例仍会阻断。如果只想检查证据完整性，可去掉 `--baseline`，避免策略的随机波动影响结果。已有可信的完整样本时，也可以用 `roborundiff plan runs/base` 生成清单后再核对。
 
 | PR 结果 | 退出码 | 示例 |
 | --- | --- | --- |
@@ -63,7 +75,18 @@ roborundiff audit runs/current --baseline runs/base --plan roborundiff.toml
 | `block` | 1 | 清单里的种子缺失，或本次丢失必需的指标 |
 | `invalid` | 2 | 场景 ID 重复，或评测器数据相互矛盾 |
 
-[接入 `assert_audit` 或 Action](docs/audit.md) · [检查指标、录制文件或 NPZ 数组](docs/audit.md#require-evidence) · [12 组历史提交的复验结果](docs/audit.md#what-we-tested)
+[接入 pytest 或 Action](docs/audit.md) · [清单格式](docs/native-audit.md) · [7 个项目的复验结果](docs/validation-0.6.md)
+
+### 核对评测报告
+
+一次 [OpenPI 第三方复现实验](docs/validation-0.6.md)报告提升了 **50 个百分点**。逐局记录里，基线赢了 8/10，世界模型赢了 3/10，实际下降了 **50 个百分点**。可以在比较策略前检查控制器标签、分母和配对计数。
+
+```sh
+python -m pip install 'roborundiff[npz]'
+roborundiff reconcile experiments/test
+```
+
+该命令支持[指定的 NPZ 和 CSV 目录结构](docs/native-audit.md#paired-reports)。单纯的分数下降不会触发阻断。
 
 ## 用 pytest 和 GitHub Actions 回放
 
@@ -90,7 +113,7 @@ python -m pytest -q tests/robot.rrd.json
 - uses: actions/setup-python@v7
   with:
     python-version: '3.12'
-- uses: remote-controlled-man/roborundiff@v0.5.0
+- uses: remote-controlled-man/roborundiff@v0.6.0
 ```
 
 离线回放会重新读取已有产物。要测到**刚改的导出逻辑**，请[在测试中生成临时文件并调用 `assert_replay`](docs/workflows.md#offline-replay)，或在 Action 前生成当前产物。要判断新策略的实际表现，先运行评测，再[对比两次结果](#接入自己的评测)。
@@ -112,7 +135,10 @@ roborundiff check runs/baseline runs/candidate --expect 10
 | [LeRobot](docs/workflows.md#lerobot) | 传入含逐局种子的评测目录，或直接传入 `eval_info.json`，两种方式都会读取同目录的任务描述和 CI 指标。匿名日志先确认任务一致，再用 `--task` 声明任务名。 |
 | [JSON 或 JSONL](docs/formats.md#portable-episode-format) | 每局记录稳定的 `case_id` 和布尔型裁判结果 `success`。Agent 有明确自评时再写入 `claim`。 |
 | [RoboTwin、LIBERO Imitation Study、Inkling](docs/formats.md#native-inputs) | 传入支持的评测分片。RoboTwin 安装 `roborundiff[parquet]`，单次用 `--model`，比较时分别指定两侧模型。 |
-| [OpenPI](docs/workflows.md#openpi)、[官方 LIBERO](docs/workflows.md#libero)、[RobotUse](docs/workflows.md#robotuse) | [实验性导出脚本](examples/)通过了构造样例测试，仍缺完整的真实配对验证。 |
+| [OpenPI LIBERO](docs/workflows.md#openpi) | `roborundiff audit client.log --format openpi --seed 7`，请替换成真实种子。 |
+| [RobotUse](docs/workflows.md#robotuse) | `roborundiff audit sessions --format robotuse`，直接读取配对的 summary 和 verifier。 |
+| [ManiSkill 和 robomimic](docs/native-audit.md) | 传入轨迹文件，或用稳定的逐局 ID 对应每局统计数据。 |
+| [上游 LIBERO](docs/workflows.md#libero) | 用实验性导出脚本保存向量环境的逐局结果。 |
 
 ### 两次都是 1/2，哪一局出了问题？
 

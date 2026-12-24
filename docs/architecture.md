@@ -30,7 +30,9 @@ The report producer writes UTF-8 files to a temporary sibling directory, then re
 
 [Plans](audit.md) describe required coverage independently of results. `plan.py` validates TOML and checks artifact names without loading array payloads. `audit.py` applies the same rules to each run and compares findings by kind, subject and field. The explicit case list takes priority over observed sets. The reader exposes the raw episode only on the audit path. Unseeded LeRobot rows and validated success lists without episodes stay outside the pair index. They carry task-level coverage information only. A previously unavailable identity may be restored within that task, without inferring its prior outcome.
 
-The CLI, assertion and Action consume one audit result. The JSON below documents `diff` reports. Audit counts, findings and exit policy have a [separate contract](audit.md#read-the-result).
+`schedule.py` expands explicit matrix parameters into the same case list used for a reviewed run. `adapters.py` feeds explicitly selected evidence to the canonical row validator. JSONL, LeRobot and Parquet detection remain unchanged. The CLI, assertion and Action consume one audit result.
+
+`transitions.py` owns role-labelled scalar NPZ input for both audit and reconciliation. `reconcile.py` computes outcomes per suite and over the whole population. A role mismatch or duplicate ID invalidates the input. Different case sets block before aggregate comparison. This path has no policy regression threshold. See the [input contracts](native-audit.md). The JSON below documents `diff` reports. Audit counts, findings and exit policy have a [separate contract](audit.md#read-the-result).
 
 ### Replay snapshot v1
 

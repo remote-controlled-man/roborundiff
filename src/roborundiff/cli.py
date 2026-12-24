@@ -6,11 +6,13 @@ import sys
 import webbrowser
 from pathlib import Path
 
+from .adapters import FORMATS
 from .audit import audit, summary
 from .compare import compare, inspect_run
 from .demo import demo
 from .plan import write_plan
 from .read import read_run
+from .reconcile import reconcile, reconciliation_summary
 from .replay import record, replay
 from .report import console, markdown, markdown_error, single_review, write_review
 
@@ -64,11 +66,22 @@ def _parser():
     scan = commands.add_parser("audit", help="Flag new evidence gaps and report existing issues")
     scan.add_argument("--baseline", type=Path, help="Trusted parent output for this same suite")
     scan.add_argument("--plan", type=Path, help="Reviewed TOML plan")
-    display = scan.add_mutually_exclusive_group()
-    display.add_argument("--markdown", action="store_true")
-    display.add_argument("--json", action="store_true")
+    scan.add_argument("--format", choices=FORMATS)
+    scan.add_argument("--seed", type=int, help="Actual OpenPI client seed")
+    paired = commands.add_parser(
+        "reconcile", help="Verify paired controller reports against transition archives"
+    )
+    paired.add_argument("run", type=Path)
+    paired.add_argument("--plan", type=Path)
+    for cmd in (scan, paired):
+        display = cmd.add_mutually_exclusive_group()
+        display.add_argument("--markdown", action="store_true")
+        display.add_argument("--json", action="store_true")
+    source = plan.add_mutually_exclusive_group(required=True)
+    source.add_argument("run", nargs="?", type=Path)
+    source.add_argument("--config", type=Path, help="Expand a TOML evaluation matrix")
+    scan.add_argument("run", type=Path)
     for cmd in (plan, scan):
-        cmd.add_argument("run", type=Path)
         cmd.add_argument("--task", help="Task for anonymous LeRobot files")
         cmd.add_argument("--model", help="RoboTwin model")
         cmd.add_argument("--meta", type=Path, help="Local RoboTwin metadata")
@@ -117,12 +130,31 @@ def main(argv=None):
                 raise ValueError("could not start browser")
             return 0
         if args.command == "plan":
-            print(write_plan(args.run, args.out, task=args.task, model=args.model, meta=args.meta))
+            print(
+                write_plan(
+                    args.run,
+                    args.out,
+                    config=args.config,
+                    task=args.task,
+                    model=args.model,
+                    meta=args.meta,
+                )
+            )
             return 0
+        if args.command == "reconcile":
+            result = reconcile(args.run, plan=args.plan)
+            print(
+                json.dumps(result, ensure_ascii=False)
+                if args.json
+                else reconciliation_summary(result, args.markdown)
+            )
+            return int(result["status"] == "block")
         if args.command == "audit":
             result = audit(
                 args.run,
                 plan=args.plan,
+                format=args.format,
+                seed=args.seed,
                 baseline=args.baseline,
                 task=args.task,
                 model=args.model,
@@ -192,9 +224,9 @@ def main(argv=None):
             return 2
         return int(any(s[GATES[gate]] for gate in args.fail_on))
     except (ValueError, OSError, webbrowser.Error) as e:
-        if args.command == "audit" and args.json:
+        if args.command in ("audit", "reconcile") and args.json:
             print(json.dumps({"status": "invalid", "error": str(e)}))
-        if args.command in ("check", "replay", "audit") and args.markdown:
+        if args.command in ("check", "replay", "audit", "reconcile") and args.markdown:
             print(markdown_error(e))
         print(f"roborundiff: {e}", file=sys.stderr)
         return 2

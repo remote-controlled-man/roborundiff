@@ -23,6 +23,18 @@ jobs:
           mode: audit
           baseline: tests/robot
           plan: tests/robot.toml
+      - name: Prepare a repaired rollout
+        run: |
+          printf '%s\n' '{"arm/0":{"Success_Rate":1}}' > parent.json
+          printf '%s\n' '{"arm/0":{"Success_Rate":1},"arm/1":{"Success_Rate":0}}' > current.json
+          printf '%s\n' 'version=1' '[matrix]' 'pattern="arm/{seed}"' 'seed=[0,1]' > schedule.toml
+      - uses: ./
+        with:
+          mode: audit
+          format: robomimic
+          run: current.json
+          baseline: parent.json
+          plan: schedule.toml
   package:
     runs-on: ubuntu-latest
     strategy:
@@ -36,7 +48,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install '.[parquet,pytest]'
+      - run: python -m pip install '.[parquet,pytest,npz,maniskill]'
       - run: python -m pytest -q
       - run: roborundiff demo && roborundiff report
       - name: Exercise the PR summary on an equal-score regression

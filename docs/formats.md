@@ -26,6 +26,8 @@ Use the independent task result for `success`. Use an explicit agent verdict for
 
 ## Native inputs
 
+For the explicit `audit --format` readers and paired report layout see [native evaluation audits](native-audit.md). Automatic input detection below still applies to `check` and `diff`.
+
 | Format | Match key | Conditions checked |
 | --- | --- | --- |
 | LeRobot `per_task` | task_group, task_id, episode_ix, seed | instruction and CI metadata when available |

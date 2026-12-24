@@ -1,9 +1,9 @@
-name: Publish RoboRunDiff v0.5.0 to PyPI
+name: Publish RoboRunDiff v0.6.0 to PyPI
 on:
   workflow_dispatch:
 
 permissions: {}
-concurrency: pypi-v0.5.0
+concurrency: pypi-v0.6.0
 
 jobs:
   publish:
@@ -18,18 +18,18 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Verify both distribution files against the tested v0.5.0 build
+      - name: Verify both distribution files against the tested v0.6.0 build
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir dist
-          gh release download v0.5.0 --repo remote-controlled-man/roborundiff --dir dist \
-            --pattern roborundiff-0.5.0-py3-none-any.whl --pattern roborundiff-0.5.0.tar.gz
+          gh release download v0.6.0 --repo remote-controlled-man/roborundiff --dir dist \
+            --pattern roborundiff-0.6.0-py3-none-any.whl --pattern roborundiff-0.6.0.tar.gz
           cd dist
           sha256sum -c - <<'CHECKSUMS'
-          d1605ca168cd97abcf502dbb3ae01672b3e9b5903de058ff6874cf8b45d0dbaf  roborundiff-0.5.0-py3-none-any.whl
-          ff893e161030f523aa5c0d94241187f435b49e45e3005cf165ae3d955a953f74  roborundiff-0.5.0.tar.gz
+          a1a010a38d28cafa5d3f3fc3d7fdfa3849bd59b601728f30ddbf22bf22f68020  roborundiff-0.6.0-py3-none-any.whl
+          301c8e904ca857212d98ee46398a863833087faa17207c70d2e205dbb72bf45a  roborundiff-0.6.0.tar.gz
           CHECKSUMS
       - name: Publish verified files via PyPI Trusted Publishing
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

@@ -4,8 +4,8 @@ build-backend = "uv_build"
 
 [project]
 name = "roborundiff"
-version = "0.5.0"
-description = "Offline regression testing for robot agents. Audit and replay LeRobot and RoboTwin evidence in pytest and GitHub Actions."
+version = "0.6.0"
+description = "Offline regression tests for robot agents. Audit episode coverage, claims and paired evaluation reports in pytest and GitHub Actions."
 readme = "docs/package.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -20,6 +20,8 @@ Issues = "https://github.com/remote-controlled-man/roborundiff/issues"
 [project.optional-dependencies]
 parquet = ["duckdb>=2.0.1,<3"]
 pytest = ["pytest>=8,<10"]
+npz = ["numpy>=1.26,<3"]
+maniskill = ["h5py>=3.10,<4"]
 
 [project.entry-points.pytest11]
 roborundiff = "roborundiff.pytest_plugin"
