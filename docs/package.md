@@ -2,14 +2,14 @@
 
 Check one robot evaluation or compare two runs offline. Find episodes that went from success to failure, even if the aggregate score improved. When a log includes an agent claim, check it against the evaluator's verdict.
 
-**New in 0.5.0** · [Audit a robot evaluation in CI](https://github.com/remote-controlled-man/roborundiff/blob/v0.5.0/docs/audit.md). Freeze the planned cases once from a trusted run, review the IDs, then audit fresh output on each PR.
+**New in 0.6.0** · [Plan coverage before you run](https://github.com/remote-controlled-man/roborundiff/blob/v0.6.0/docs/native-audit.md) and see which cases a PR restored. Audit RobotUse sessions, OpenPI LIBERO logs, robomimic rollout statistics and ManiSkill recordings directly.
 
 ```sh
-roborundiff plan runs/base --out roborundiff.toml
-roborundiff audit runs/current --baseline runs/base --plan roborundiff.toml
+roborundiff audit runs/current --baseline runs/base --format robotuse
+roborundiff audit client.log --format openpi --seed 7
 ```
 
-A missing planned case blocks the PR even when both runs omit it. Inherited conflicts and changed conditions produce warnings. Optionally require per-episode metrics, recording files and NPZ arrays.
+Supply the actual OpenPI seed. Use `--plan roborundiff.toml` to detect missing cases even when the reference also skipped them. For the paired OpenPI reproduction layout, install `roborundiff[npz]` and use `roborundiff reconcile experiments/test` to check CSV reports against labelled transition archives. [Read the seven-project validation](https://github.com/remote-controlled-man/roborundiff/blob/v0.6.0/docs/validation-0.6.md).
 
 **Offline replay** · Turn reviewed episodes into offline pytest tests. Install `python -m pip install 'roborundiff[pytest]'`. Put a small reviewed run in `tests/robot`, then run these commands.
 
@@ -18,7 +18,7 @@ roborundiff record tests/robot
 python -m pytest -q tests/robot.rrd.json
 ```
 
-Commit the reviewed snapshot beside the sample. For every code change, [test a fresh export with `assert_replay`](https://github.com/remote-controlled-man/roborundiff/blob/v0.5.0/docs/workflows.md#offline-replay) or regenerate the current output before [the GitHub Action](https://github.com/remote-controlled-man/roborundiff/blob/v0.5.0/docs/workflows.md#github-actions). Use `roborundiff replay tests/robot` without pytest. Replay checks saved evidence offline. Evaluating a new policy requires a fresh run.
+Commit the reviewed snapshot beside the sample. For every code change, [test a fresh export with `assert_replay`](https://github.com/remote-controlled-man/roborundiff/blob/v0.6.0/docs/workflows.md#offline-replay) or regenerate the current output before [the GitHub Action](https://github.com/remote-controlled-man/roborundiff/blob/v0.6.0/docs/workflows.md#github-actions). Use `roborundiff replay tests/robot` without pytest. Replay checks saved evidence offline. Evaluating a new policy requires a fresh run.
 
 After installation, run the bundled example without a model, GPU or simulator.
 
@@ -41,4 +41,4 @@ Add `--integrity` to a paired check to treat a benchmark ending on success or a 
 
 By default, paired exit 1 flags a regression, new claim conflict or claim loss. Exit 2 indicates a missing case, unexpected count, invalid input or output error. Use `--markdown` for a CI summary. Run `roborundiff diff runs/reference runs/candidate --out review` for HTML, Markdown and JSON reports.
 
-[Project and installation](https://github.com/remote-controlled-man/roborundiff) · [Log formats](https://github.com/remote-controlled-man/roborundiff/blob/main/docs/formats.md) · [LeRobot and experimental OpenPI, LIBERO and RobotUse workflows](https://github.com/remote-controlled-man/roborundiff/blob/main/docs/workflows.md)
+[Project and installation](https://github.com/remote-controlled-man/roborundiff) · [Log formats](https://github.com/remote-controlled-man/roborundiff/blob/main/docs/formats.md) · [LeRobot, OpenPI, LIBERO and RobotUse workflows](https://github.com/remote-controlled-man/roborundiff/blob/main/docs/workflows.md)

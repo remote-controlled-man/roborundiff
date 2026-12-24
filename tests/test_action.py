@@ -63,3 +63,9 @@ class ActionTest(unittest.TestCase):
         plan.write_text('version=1\ncases=["missing"]')
         self.assertIn("missing_case", self.invoke(1, **options))
         self.assertIn("Invalid", self.invoke(2, mode="check", plan=plan.name))
+
+    def test_adapter_and_reconcile(self):
+        self.run_file.write_text('{"rollout":{"Success_Rate":1}}')
+        self.assertIn("PASS", self.invoke(0, mode="audit", format="robomimic"))
+        self.assertIn("Invalid", self.invoke(2, mode="replay", format="openpi"))
+        self.assertIn("Invalid", self.invoke(2, mode="reconcile", baseline="bogus"))

@@ -5,11 +5,11 @@ Run the project's own evaluator first. Keep one reviewed reference outside the w
 | Evaluation | Keep | Integration | Evidence here |
 | --- | --- | --- | --- |
 | LeRobot | `eval_info.json`, optional `task_descriptions.json` | Direct `check` or `diff` | [Two public PushT comparisons](#replay-pusht), multi-task contract tests |
-| OpenPI with LIBERO | One client log and its seed per run | [Experimental exporter](#openpi) | Tests based on the client source |
+| OpenPI with LIBERO | One client log and its seed per run | [`audit --format openpi`](#openpi) | Client loop with a test policy |
 | Upstream LIBERO | Final vector outcomes and selected initial states | [Experimental save hook](#libero) | Synthetic vector tests |
-| RobotUse | Each episode's summary and verifier | [Experimental exporter](#robotuse) | Tests based on runtime and controller sources |
+| RobotUse | Each episode's summary and verifier | [`audit --format robotuse`](#robotuse) | Runtime writer with controlled outcomes |
 
-The experiments below ship with the source checkout. They need real paired artifacts from the corresponding revisions before promotion to native readers. Use a separate Python 3.11+ environment for RoboRunDiff. No training libraries, models or simulators run inside the comparison.
+See [direct inputs and paired reports](native-audit.md) for ManiSkill, robomimic and OpenPI reproduction projects. The optional JSONL export scripts below require the source checkout and an installed RoboRunDiff. Use a separate Python 3.11+ environment for RoboRunDiff. No training libraries, models or simulators run inside the comparison.
 
 ## PR evidence audit
 
@@ -155,7 +155,13 @@ mkdir -p "$OUT"
 python examples/libero/main.py --seed 7 --video-out-path "$OUT/videos" > "$OUT/client.log" 2>&1
 ```
 
-From the RoboRunDiff checkout, point to each captured file. Supply the actual seed for each run independently. The log omits it.
+If the runs used the same verified seed, use one command. The log omits the seed.
+
+```bash
+roborundiff audit runs/next/client.log --baseline runs/base/client.log --format openpi --seed 7
+```
+
+For portable JSONL files, supply the actual seed to each export independently.
 
 ```bash
 python examples/export.py openpi runs/base/client.log --seed 7 --out base.jsonl
@@ -193,6 +199,12 @@ Run the existing evaluator with separate `--save_dir` directories. Use `roborund
 The [RoboLab launcher](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc4809d678c008c724f465b/README.md#L63-L69) uses one new output directory per episode. A dry run validates configuration only. Keep the results of full tasks, whether launched directly or through the [UI wrapper](https://github.com/robotuse-team/RobotUse/blob/60bdf7b31b9a9a45dbc4809d678c008c724f465b/src/ui/runner.py#L226-L259). Compare a single directory, a UI run with an `episode/` subdirectory, or a parent containing only immediate run directories.
 
 ```bash
+roborundiff audit runs/next --format robotuse --baseline runs/base
+```
+
+For portable JSONL files, run the following from the source checkout.
+
+```bash
 python examples/export.py robotuse runs/base --out base.jsonl
 python examples/export.py robotuse runs/next --out next.jsonl
 roborundiff check base.jsonl next.jsonl
@@ -221,13 +233,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: remote-controlled-man/roborundiff@v0.5.0
+      - uses: remote-controlled-man/roborundiff@v0.6.0
 ```
 
 For another layout set `with.run` to the current run and optionally `with.snapshot` to the reviewed JSON. On Parquet inputs install `duckdb>=2.0.1,<3` in the runner's Python first. Pass a local `meta` path for receipt recovery. For a single evaluation, choose `mode: check` with `run` and optionally `model`. With two prepared runs, replace the last step above with this one.
 
 ```yaml
-- uses: remote-controlled-man/roborundiff@v0.5.0
+- uses: remote-controlled-man/roborundiff@v0.6.0
   with:
     mode: check
     baseline: runs/reference

@@ -2,7 +2,7 @@ name: RoboRunDiff
 description: Replay a robot evaluation snapshot or check logged outcomes and agent claims offline
 inputs:
   mode:
-    description: Choose replay, audit or check
+    description: Choose replay, audit, reconcile or check
     default: 'replay'
   run:
     description: Current run file or directory
@@ -13,8 +13,14 @@ inputs:
   meta:
     description: Local RoboTwin metadata directory
     default: ''
+  format:
+    description: Audit only. Native evidence format
+    default: ''
+  seed:
+    description: Audit only. Actual OpenPI client seed
+    default: ''
   plan:
-    description: Audit only. Path to a reviewed TOML plan
+    description: Audit or reconcile. Path to a reviewed TOML plan
     default: ''
   baseline:
     description: Check or audit. Compare this baseline against run
@@ -47,6 +53,8 @@ runs:
     - id: review
       shell: bash
       env:
+        RRD_FORMAT: ${{ inputs.format }}
+        RRD_SEED: ${{ inputs.seed }}
         RRD_PLAN: ${{ inputs.plan }}
         RRD_MODE: ${{ inputs.mode }}
         RRD_RUN: ${{ inputs.run }}

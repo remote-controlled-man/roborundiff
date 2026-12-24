@@ -15,8 +15,8 @@ from roborundiff.report import markdown_error
 def arguments():
     mode = os.environ["RRD_MODE"]
     paths = [os.environ["RRD_RUN"]]
-    if mode not in ("replay", "check", "audit") or not paths[0]:
-        raise ValueError("Provide a run and choose replay, audit or check")
+    if mode not in ("replay", "check", "audit", "reconcile") or not paths[0]:
+        raise ValueError("Provide a run and choose replay, audit, reconcile or check")
     args = [mode, "--markdown"]
     baseline = os.getenv("RRD_BASELINE")
     integrity = os.getenv("RRD_INTEGRITY") or "false"
@@ -36,7 +36,8 @@ def arguments():
     supported = {
         "replay": {"snapshot", "meta"},
         "check": {"meta", "expect", "task", "model", "baseline-model", "candidate-model"},
-        "audit": {"meta", "task", "model", "plan"},
+        "audit": {"meta", "task", "model", "plan", "format", "seed"},
+        "reconcile": {"plan"},
     }
     for key in sorted(set.union(*supported.values())):
         value = os.getenv("RRD_" + key.upper().replace("-", "_"))

@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 
 from .replay import _cases
+from .schedule import expand
 
 
 def _names(values, label):
@@ -22,8 +23,22 @@ def _names(values, label):
 def load_plan(path):
     if path is None:
         return {}
-    with Path(path).open("rb") as stream:
-        plan = tomllib.load(stream)
+    if isinstance(path, dict):
+        plan = path.copy()
+    else:
+        with Path(path).open("rb") as stream:
+            plan = tomllib.load(stream)
+    if "matrix" in plan:
+        if "cases" in plan:
+            raise ValueError("choose cases or matrix")
+        matrix = plan.pop("matrix")
+        plan["cases"] = expand(matrix)
+        if (
+            matrix.get("kind") == "lerobot"
+            and "task" in matrix
+            and plan.setdefault("task", matrix["task"]) != matrix["task"]
+        ):
+            raise ValueError("task differs from matrix")
     if type(plan.get("version")) is not int or plan["version"] != 1:
         raise ValueError("expected plan version = 1")
     checks = {"cases", "require", "files", "directories", "npz"}
@@ -62,8 +77,18 @@ def _string(value):
     return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
-def write_plan(run, out, *, task=None, model=None, meta=None):
-    cases = _cases(run, model, task, meta)
+def write_plan(run, out, *, task=None, model=None, meta=None, config=None):
+    if config is not None:
+        if any(x is not None for x in (run, task, model, meta)):
+            raise ValueError("--config cannot be combined with a run or selectors")
+        rules = load_plan(config)
+        if "cases" not in rules:
+            raise ValueError("expected matrix or cases in config")
+        cases = rules["cases"]
+        task, model = rules.get("task"), rules.get("model")
+    else:
+        rules = {}
+        cases = _cases(run, model, task, meta)
     lines = ["version = 1"]
     for key, value in (("task", task), ("model", model)):
         if value is not None:
@@ -73,6 +98,14 @@ def write_plan(run, out, *, task=None, model=None, meta=None):
     lines.append("cases = [")
     lines.extend(f"  {_string(key)}," for key in sorted(cases))
     lines.append("]")
+    for key in ("require", "files"):
+        if key in rules:
+            lines.append(f"{key} = {_string(rules[key])}")
+    for key in ("directories", "npz"):
+        if key in rules:
+            lines.append(f"[{key}]")
+            for name, values in rules[key].items():
+                lines.append(f"{_string(name)} = {_string(values)}")
     with Path(out).open("x", encoding="utf-8", newline="\n") as stream:
         stream.write("\n".join(lines) + "\n")
     return f"Planned {len(cases)} cases in {out}. Review IDs before committing."

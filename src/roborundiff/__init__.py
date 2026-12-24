@@ -18,15 +18,40 @@ def assert_replay(run, *, snapshot=None, meta=None):
         raise AssertionError(message)
 
 
-def assert_audit(run, *, plan=None, baseline=None, task=None, model=None, meta=None):
+def assert_audit(
+    run, *, plan=None, baseline=None, task=None, model=None, meta=None, format=None, seed=None
+):
     """Fail on invalid evidence or blocking findings. Return the full audit for inspection."""
     __tracebackhide__ = True
     try:
-        result = _audit(run, plan=plan, baseline=baseline, task=task, model=model, meta=meta)
+        result = _audit(
+            run,
+            plan=plan,
+            baseline=baseline,
+            task=task,
+            model=model,
+            meta=meta,
+            format=format,
+            seed=seed,
+        )
     except (ValueError, OSError) as error:
         raise AssertionError(f"Invalid audit: {error}") from error
     if result["blocking"]:
         raise AssertionError(_summary(result))
     if result["warnings"]:
         warnings.warn(_summary(result), UserWarning, stacklevel=2)
+    return result
+
+
+def assert_reconcile(run, *, plan=None):
+    """Check the paired report against both controllers' transition archives."""
+    from .reconcile import reconcile, reconciliation_summary
+
+    __tracebackhide__ = True
+    try:
+        result = reconcile(run, plan=plan)
+    except (ValueError, OSError) as error:
+        raise AssertionError(f"Invalid reconciliation: {error}") from error
+    if result["blocking"]:
+        raise AssertionError(reconciliation_summary(result))
     return result

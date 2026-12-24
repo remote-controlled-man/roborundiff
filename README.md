@@ -46,16 +46,28 @@ On a remote machine, copy `roborundiff-report/` and open `index.html` locally. F
 
 ## Audit a pull request
 
-**Did both runs skip the same task?** In an [OpenPI reproduction test](docs/audit.md#what-we-tested), both controllers silently lost the same episode. A tie at 2/4 became 2/3 versus 1/3. Comparing only the remaining IDs cannot tell you what vanished.
+**Would you block a change that took success from 100% to 25%?** In a [Meta-World regression test](docs/validation-0.6.md), the old evaluator counted only the fastest environment's three wins. The fix counted all twelve episodes. A comparison against the old run alone flagged nine unexpected cases.
 
-Start from a complete, trusted run. Run `plan` **once**, review the IDs and commit the file. Have your evaluator produce fresh output before each `audit`.
+Save the evaluation schedule as `roborundiff.toml` before running the test. This example assumes the evaluator writes stable IDs such as `goal-1/episode-1`.
+
+```toml
+version = 1
+[matrix]
+pattern = "goal-{goal}/episode-{episode}"
+goal = [1, 2, 3, 4]
+episode = [1, 2, 3]
+```
 
 ```sh
-roborundiff plan runs/base --out roborundiff.toml
 roborundiff audit runs/current --baseline runs/base --plan roborundiff.toml
 ```
 
-The plan fixes the case list and leaves outcomes free. Adding `--baseline` also catches success → failure, new conflicts and lost claims. A known conflict stays visible without blocking. If your runs are stochastic, omit the baseline to check coverage and evidence without comparing outcomes.
+```text
+RoboRunDiff audit · PASS · 12 episodes · 3 paired
+0 blocking · 0 warnings · 0 inherited · 9 resolved · 0 new
+```
+
+The report lists each restored ID. A planned case missing on both sides still blocks. Omit `--baseline` to check evidence without gating on stochastic outcomes. If a complete reference already exists, `roborundiff plan runs/base` saves its IDs for review.
 
 | PR result | Exit | Example |
 | --- | --- | --- |
@@ -63,7 +75,18 @@ The plan fixes the case list and leaves outcomes free. Adding `--baseline` also 
 | `block` | 1 | Missing planned seed or newly missing required metric |
 | `invalid` | 2 | Duplicate identity or inconsistent evaluator data |
 
-[Use `assert_audit` or the Action](docs/audit.md) · [Require metrics, recording files or NPZ arrays](docs/audit.md#require-evidence) · [Results on 12 historical changes](docs/audit.md#what-we-tested)
+[Set up pytest or the Action](docs/audit.md) · [Plan formats](docs/native-audit.md) · [Seven-project validation](docs/validation-0.6.md)
+
+### Verify an evaluation report
+
+A [paired OpenPI reproduction](docs/validation-0.6.md) reported a **+50 percentage point** change. The episode archives showed 8/10 baseline wins and 3/10 world-model wins, a **−50 point** change. Check the controller labels, denominators and paired counts before comparing policies.
+
+```sh
+python -m pip install 'roborundiff[npz]'
+roborundiff reconcile experiments/test
+```
+
+This checks [one specific NPZ and CSV layout](docs/native-audit.md#paired-reports). A lower score alone passes.
 
 ## Replay in pytest and GitHub Actions
 
@@ -90,7 +113,7 @@ In your project, review and commit the sample and `tests/robot.rrd.json` once. A
 - uses: actions/setup-python@v7
   with:
     python-version: '3.12'
-- uses: remote-controlled-man/roborundiff@v0.5.0
+- uses: remote-controlled-man/roborundiff@v0.6.0
 ```
 
 Replay rereads saved data offline. To test **your code change**, [export to a temporary file and call `assert_replay`](docs/workflows.md#offline-replay), or generate the current run before the Action. To assess a new policy, evaluate it first and [compare runs](#check-your-own-runs).
@@ -112,7 +135,10 @@ roborundiff check runs/baseline runs/candidate --expect 10
 | [LeRobot](docs/workflows.md#lerobot) | Pass a directory with per-episode seeds. A named `eval_info.json` also reads adjacent task descriptions and CI metrics. For anonymous logs, verify the task and supply its name with `--task`. |
 | [JSON or JSONL](docs/formats.md#portable-episode-format) | Log a stable `case_id` and the evaluator's boolean `success`. Add `claim` only for explicit agent verdicts. |
 | [RoboTwin, LIBERO Imitation Study, Inkling](docs/formats.md#native-inputs) | Pass supported shards. For RoboTwin install `roborundiff[parquet]`. Use `--model` for one run and both model selectors for a comparison. |
-| [OpenPI](docs/workflows.md#openpi), [upstream LIBERO](docs/workflows.md#libero), [RobotUse](docs/workflows.md#robotuse) | [Experimental exporters](examples/) have fixture tests. Verification with complete paired runs is pending. |
+| [OpenPI LIBERO](docs/workflows.md#openpi) | `roborundiff audit client.log --format openpi --seed 7` with the actual seed. |
+| [RobotUse](docs/workflows.md#robotuse) | `roborundiff audit sessions --format robotuse` reads paired summary and verifier files. |
+| [ManiSkill and robomimic](docs/native-audit.md) | Audit a trajectory file or a mapping of stable rollout IDs to per-episode statistics. |
+| [Upstream LIBERO](docs/workflows.md#libero) | Use the experimental save hook for vector outcomes. |
 
 ### One success each. What broke?
 
