@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/mark.svg" width="38" height="38" align="absmiddle" alt=""> RoboRunDiff</h1>
 
 <p align="center"><strong>Regression testing for robot agents</strong><br>
-Detect missing evaluation cases, lost agent claims and regressions in pytest and GitHub Actions. Runs offline.</p>
+Find missing trials, repeated episodes and policy regressions in robot evaluations. Audit CSV and JSONL offline, in pytest or in GitHub Actions.</p>
 
 <p align="center">
   <a href="https://github.com/remote-controlled-man/roborundiff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/remote-controlled-man/roborundiff?color=0d7668&amp;label=release"></a>
@@ -10,7 +10,7 @@ Detect missing evaluation cases, lost agent claims and regressions in pytest and
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> · <a href="#audit-a-pull-request">PR audit</a> · <a href="#replay-in-pytest-and-github-actions">pytest &amp; CI</a> · <a href="docs/workflows.md">Guides</a> · <a href="docs/formats.md">Formats</a> · <a href="docs/evidence.md">Cases</a> · <a href="README.zh-CN.md">中文</a>
+  <a href="#quick-start">Quick start</a> · <a href="#audit-csv-and-jsonl">CSV / JSONL</a> · <a href="#audit-a-pull-request">PR audit</a> · <a href="#replay-in-pytest-and-github-actions">pytest &amp; CI</a> · <a href="docs/workflows.md">Guides</a> · <a href="docs/formats.md">Formats</a> · <a href="docs/evidence.md">Cases</a> · <a href="README.zh-CN.md">中文</a>
 </p>
 
 [![500 LeRobot PushT episodes. Diffusion Policy gained 124 cases and lost 88 compared with VQ-BeT. The other 288 outcomes were unchanged.](docs/pusht.svg)](docs/workflows.md#replay-pusht)
@@ -44,6 +44,21 @@ Select `place_shoe-randomized-016` in the report to compare [events 142 and 136]
 
 On a remote machine, copy `roborundiff-report/` and open `index.html` locally. For another demo, choose a fresh directory with `--out`.
 
+## Audit CSV and JSONL
+
+**How could 512 episodes miss 116 planned starts?** A [replay of a historical RLinf scheduler](docs/validation-0.7.md) covered 384 of 500 starts and counted 128 repeats. RLinf has fixed the bug. RoboRunDiff 0.7.0 shows duplicate locations and missing IDs in one audit.
+
+Point the CLI at the file your evaluator already writes. Here `task` and `init` identify a trial, and `won` is a boolean or 0/1 verdict.
+
+```sh
+roborundiff audit episodes.csv --id task,init --success won
+roborundiff audit current.jsonl --baseline previous.jsonl --group-by model --id task,init
+```
+
+The first command checks duplicates. Supply `--plan suite.toml` or a trusted baseline to find omissions. The second uses the default `success` column and permits new models while checking all old groups. Include a replicate ID for intentional repeats.
+
+[Column mapping and group rules](docs/tables.md) · [Results across 12 projects](docs/validation-0.7.md)
+
 ## Audit a pull request
 
 **Would you block a change that took success from 100% to 25%?** In a [Meta-World regression test](docs/validation-0.6.md), the old evaluator counted only the fastest environment's three wins. The fix counted all twelve episodes. A comparison against the old run alone flagged nine unexpected cases.
@@ -65,6 +80,8 @@ roborundiff audit runs/current --baseline runs/base --plan roborundiff.toml
 ```text
 RoboRunDiff audit · PASS · 12 episodes · 3 paired
 0 blocking · 0 warnings · 0 inherited · 9 resolved · 0 new
+12 recorded · 12 unique · 0 duplicates
+Coverage vs plan · 12/12 identities · 0 missing · 0 unexpected
 ```
 
 The report lists each restored ID. A planned case missing on both sides still blocks. Omit `--baseline` to check evidence without gating on stochastic outcomes. If a complete reference already exists, `roborundiff plan runs/base` saves its IDs for review.
@@ -113,7 +130,7 @@ In your project, review and commit the sample and `tests/robot.rrd.json` once. A
 - uses: actions/setup-python@v7
   with:
     python-version: '3.12'
-- uses: remote-controlled-man/roborundiff@v0.6.0
+- uses: remote-controlled-man/roborundiff@v0.7.0
 ```
 
 Replay rereads saved data offline. To test **your code change**, [export to a temporary file and call `assert_replay`](docs/workflows.md#offline-replay), or generate the current run before the Action. To assess a new policy, evaluate it first and [compare runs](#check-your-own-runs).

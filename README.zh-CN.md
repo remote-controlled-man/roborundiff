@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/mark.svg" width="38" height="38" align="absmiddle" alt=""> RoboRunDiff</h1>
 
 <p align="center"><strong>机器人 Agent 回归测试</strong><br>
-在 pytest 和 GitHub Actions 中离线检查漏跑的场景、消失的自评和策略回归。</p>
+从逐局记录中找出漏跑、重复和成功变失败的场景。支持 CSV、JSONL、pytest 和 GitHub Actions。</p>
 
 <p align="center">
   <a href="https://github.com/remote-controlled-man/roborundiff/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/remote-controlled-man/roborundiff?color=0d7668&amp;label=release"></a>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="#检查一次-pr">PR 检查</a> · <a href="#用-pytest-和-github-actions-回放">pytest 与 CI</a> · <a href="docs/workflows.md">接入指南</a> · <a href="docs/formats.md">格式</a> · <a href="docs/evidence.md">案例</a>
+  <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="#检查-csv-和-jsonl">CSV / JSONL</a> · <a href="#检查一次-pr">PR 检查</a> · <a href="#用-pytest-和-github-actions-回放">pytest 与 CI</a> · <a href="docs/workflows.md">接入指南</a> · <a href="docs/formats.md">格式</a> · <a href="docs/evidence.md">案例</a>
 </p>
 
 [![LeRobot PushT 的 500 对评测记录中，Diffusion Policy 相对 VQ-BeT 新增 124 次成功，丢掉 88 个原本能完成的场景，另 288 对结果不变。](docs/pusht.svg)](docs/workflows.md#replay-pusht)
@@ -44,6 +44,21 @@ roborundiff report --open
 
 远程运行时，把 `roborundiff-report/` 复制到本地，再打开 `index.html`。再次演示时，用 `--out` 指定新目录。
 
+## 检查 CSV 和 JSONL
+
+**跑了 512 局，为什么还漏了 116 个起点？** 在 [RLinf 历史调度代码的离线重放](docs/validation-0.7.md)中，计划覆盖 500 个起点，实际只有 384 个不同起点，另有 128 条重复记录。上游已经修复。v0.7.0 能在同一份报告里列出重复位置和漏跑清单。
+
+已有逐局文件时，指定能唯一标识一次试验的列。这里的 `won` 是裁判给出的布尔值或 0/1。
+
+```sh
+roborundiff audit episodes.csv --id task,init --success won
+roborundiff audit current.jsonl --baseline previous.jsonl --group-by model --id task,init
+```
+
+第一条命令能查重复。要查漏跑，请加 `--plan suite.toml` 或可信基线。第二条命令使用默认的 `success` 列，允许新增模型组，同时检查旧组是否丢失。计划内的重复试验需要单独的重复编号。
+
+[字段映射与分组规则](docs/tables.md) · [12 个项目的实测结果](docs/validation-0.7.md)
+
 ## 检查一次 PR
 
 **成功率从 100% 降到 25%，这次 PR 该拦吗？** 在 [Meta-World 的回归测试](docs/validation-0.6.md)里，旧版只统计了最快环境完成的 3 局，恰好全赢。修复后统计了全部 12 局。仅对照父版本，工具会把补回的 9 局判为多跑。
@@ -65,6 +80,8 @@ roborundiff audit runs/current --baseline runs/base --plan roborundiff.toml
 ```text
 RoboRunDiff audit · PASS · 12 episodes · 3 paired
 0 blocking · 0 warnings · 0 inherited · 9 resolved · 0 new
+12 recorded · 12 unique · 0 duplicates
+Coverage vs plan · 12/12 identities · 0 missing · 0 unexpected
 ```
 
 报告会列出补回的 9 个 ID。两次都没跑的计划用例仍会阻断。如果只想检查证据完整性，可去掉 `--baseline`，避免策略的随机波动影响结果。已有可信的完整样本时，也可以用 `roborundiff plan runs/base` 生成清单后再核对。
@@ -113,7 +130,7 @@ python -m pytest -q tests/robot.rrd.json
 - uses: actions/setup-python@v7
   with:
     python-version: '3.12'
-- uses: remote-controlled-man/roborundiff@v0.6.0
+- uses: remote-controlled-man/roborundiff@v0.7.0
 ```
 
 离线回放会重新读取已有产物。要测到**刚改的导出逻辑**，请[在测试中生成临时文件并调用 `assert_replay`](docs/workflows.md#offline-replay)，或在 Action 前生成当前产物。要判断新策略的实际表现，先运行评测，再[对比两次结果](#接入自己的评测)。

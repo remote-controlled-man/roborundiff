@@ -1,5 +1,7 @@
 # Input formats and identity
 
+For **custom CSV and JSONL** use [explicit column mapping in audit and plan](tables.md). The automatic readers below apply when no mapping is supplied.
+
 Use trusted local UTF-8 files. A path can be a file or a directory of immediate `.json`, `.jsonl` and `.parquet` files. Keep unrelated files with those extensions elsewhere. JSON files contain an array of objects or one supported LeRobot evaluation. JSONL files contain one object per nonblank line. The optional Parquet reader uses local files without glob characters.
 
 ## Portable episode format

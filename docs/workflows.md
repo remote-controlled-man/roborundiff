@@ -233,13 +233,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: remote-controlled-man/roborundiff@v0.6.0
+      - uses: remote-controlled-man/roborundiff@v0.7.0
 ```
 
 For another layout set `with.run` to the current run and optionally `with.snapshot` to the reviewed JSON. On Parquet inputs install `duckdb>=2.0.1,<3` in the runner's Python first. Pass a local `meta` path for receipt recovery. For a single evaluation, choose `mode: check` with `run` and optionally `model`. With two prepared runs, replace the last step above with this one.
 
 ```yaml
-- uses: remote-controlled-man/roborundiff@v0.6.0
+- uses: remote-controlled-man/roborundiff@v0.7.0
   with:
     mode: check
     baseline: runs/reference

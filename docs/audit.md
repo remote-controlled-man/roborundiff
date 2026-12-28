@@ -2,6 +2,8 @@
 
 Use `audit` when the output may change and you need to know **which evidence disappeared**. Use `replay` when every recorded fact in a small fixture should stay the same. Both run locally with Python 3.11+.
 
+For existing [CSV or JSONL columns](tables.md), use `--id` with `audit` or `plan`. Add `--group-by` only when a new experiment group should be allowed.
+
 ## Start with the evaluation schedule
 
 [Define expected IDs from the test configuration](native-audit.md) before the evaluator writes any results. A matrix works directly with `--plan` or `assert_audit`. [Read the seven-project results](validation-0.6.md) for a case where a complete run looked like a regression.
@@ -29,8 +31,10 @@ roborundiff audit tests/robot --plan tests/robot.toml --baseline tests/robot
 
 ```text
 RoboRunDiff audit · WARN · 4 episodes · 4 paired
-0 blocking · 1 warning · 1 inherited · 0 resolved
-- inherited · conflict · `shake_bottle-randomized-013` · `claim` · `episodes.jsonl:3 (eval-0009 / event 28 / o16)`
+0 blocking · 1 warning · 1 inherited · 0 resolved · 0 new
+4 recorded · 4 unique · 0 duplicates
+Coverage vs plan · 4/4 identities · 0 missing · 0 unexpected
+- warn · inherited · conflict · `shake_bottle-randomized-013` · `claim` · `episodes.jsonl:3 (eval-0009 / event 28 / o16)`
 ```
 
 ## Require evidence
@@ -67,6 +71,8 @@ Paths start at the run directory or the input file's parent. Use relative paths 
 
 ## Read the result
 
+See [case coverage and duplicate locations](tables.md#what-the-audit-can-establish) for the JSON `coverage` counts. An invalid candidate with repeated IDs can still report other coverage findings.
+
 | Status | Exit | Interpretation |
 | --- | --- | --- |
 | `pass` | 0 | No current findings under the supplied rules. |
@@ -74,7 +80,7 @@ Paths start at the run directory or the input file's parent. Use relative paths 
 | `block` | 1 | Case list violation, lost coverage, newly missing required evidence, confirmed conflict, lost explicit claim or success → failure. |
 | `invalid` | 2 | Malformed plan, unreadable run, inconsistent totals, ambiguous IDs or corrupt archive directory. |
 
-`--markdown` shows up to 20 examples with blocking findings first. `--json` returns all `findings` with `code`, `severity`, `case_id` (or affected path or task), `field`, `source` and `inherited`. Counts are per finding. Two changed conditions on one case yield two warnings. `paired` counts shared IDs and is null without a parent. `unpaired` counts current rows lacking a stable identity. With a baseline, `new` counts findings that are not inherited. It is null otherwise. `resolved_findings` identifies the subject, code and field behind each resolution. The summary shows up to ten resolutions. With stable identities on both sides, a restored planned ID counts as a resolution even when its outcome is failure. An inherited case-list violation still blocks. Anonymous results under a case list produce a blocking `unplanned_unpaired` with `unverified_ids`. It cannot establish which cases were skipped.
+`--markdown` shows up to 20 examples with blocking findings first. `--json` returns all `findings` with `code`, `severity`, `case_id` (or affected path or task), `field`, `source` and `inherited`. Counts are per finding. Two changed conditions on one case yield two warnings. `paired` counts unambiguous shared IDs and is null without a parent. `unpaired` counts current rows lacking a stable identity. With a baseline, `new` counts findings that are not inherited. It is null otherwise. `resolved_findings` identifies the subject, code and field behind each resolution. The summary shows up to ten resolutions. With stable identities on both sides, a restored planned ID counts as a resolution even when its outcome is failure. An inherited case-list violation still blocks. Anonymous results under a case list produce a blocking `unplanned_unpaired` with `unverified_ids`. It cannot establish which cases were skipped.
 
 An explicit success claim against evaluator failure is a conflict. If a paired failed parent had no explicit claim, the conflict is first-observed and advisory. With a baseline, losing an explicit claim blocks even if a termination reason is available. Use `check --integrity` for a different policy on explained losses. Conditions alone are advisory. They cannot establish causation or cancel other findings.
 
@@ -95,7 +101,7 @@ def test_robot_evidence():
 In a read-only job with Python 3.11+ after checkout, restore the parent run from a trusted source. Generate current output in a fresh directory. Keep the plan under review. The Action uses the same exit codes and writes a job summary.
 
 ```yaml
-- uses: remote-controlled-man/roborundiff@v0.6.0
+- uses: remote-controlled-man/roborundiff@v0.7.0
   with:
     mode: audit
     run: runs/current

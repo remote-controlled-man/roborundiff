@@ -35,6 +35,18 @@ jobs:
           run: current.json
           baseline: parent.json
           plan: schedule.toml
+      - name: Add an experiment to a flat evaluation
+        run: |
+          printf 'arm,trial,won\nA,0,1\n' > parent.csv
+          printf 'arm,trial,won\nA,0,1\nB,0,0\n' > current.csv
+      - uses: ./
+        with:
+          mode: audit
+          run: current.csv
+          baseline: parent.csv
+          id: trial
+          success: won
+          group-by: arm
   package:
     runs-on: ubuntu-latest
     strategy:

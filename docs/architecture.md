@@ -32,6 +32,8 @@ The report producer writes UTF-8 files to a temporary sibling directory, then re
 
 `schedule.py` expands explicit matrix parameters into the same case list used for a reviewed run. `adapters.py` feeds explicitly selected evidence to the canonical row validator. JSONL, LeRobot and Parquet detection remain unchanged. The CLI, assertion and Action consume one audit result.
 
+`table.py` translates explicit CSV and JSONL columns into the same audit episodes. A group is part of identity. The audit relaxes unexpected-case checks only for whole new groups against a baseline without an exact list. It retains duplicate locations, checks coverage over distinct keys, and excludes ambiguous pairs from outcome comparison. Plan creation and ordinary comparisons still reject duplicates immediately. [Column mapping](tables.md) documents the contract.
+
 `transitions.py` owns role-labelled scalar NPZ input for both audit and reconciliation. `reconcile.py` computes outcomes per suite and over the whole population. A role mismatch or duplicate ID invalidates the input. Different case sets block before aggregate comparison. This path has no policy regression threshold. See the [input contracts](native-audit.md). The JSON below documents `diff` reports. Audit counts, findings and exit policy have a [separate contract](audit.md#read-the-result).
 
 ### Replay snapshot v1

@@ -44,10 +44,13 @@ class Episode:
         return self.claim == "success" and not self.success
 
 
-def _index(rows, side):
+def _index(rows, side, *, duplicates=None):
     result = {}
     for row in rows:
         if row.case_id in result:
+            if duplicates is not None:
+                duplicates.append((row.case_id, result[row.case_id].source, row.source))
+                continue
             raise ValueError(
                 f"duplicate {side} case {row.case_id!r} at {result[row.case_id].source} and {row.source}"
             )

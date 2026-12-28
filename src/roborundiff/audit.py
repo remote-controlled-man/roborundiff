@@ -7,16 +7,22 @@ from pathlib import Path
 from .adapters import COLUMNS, adapted
 from .compare import _index, changed_conditions
 from .native import RAW, SCOPE, UNPAIRED
-from .plan import artifact_issues, load_plan
+from .plan import artifact_issues, load_plan, validate_input
 from .read import _canonical, read_run
 from .report import _code
+from .table import table_rows
 
 
-def _has_field(ep, raw, field):
+def _has_field(ep, raw, field, *, mapped=False):
     if field == "claim":
         return ep.has_claim
     head, *rest = field.split(".")
-    value = getattr(ep, head) if head in ep.__dataclass_fields__ else raw.get(RAW, raw).get(head)
+    if mapped and head not in ("case_id", "success"):
+        value = raw.get(head)
+    else:
+        value = (
+            getattr(ep, head) if head in ep.__dataclass_fields__ else raw.get(RAW, raw).get(head)
+        )
     for key in rest:
         if not isinstance(value, dict):
             return False
@@ -28,7 +34,7 @@ def _has_field(ep, raw, field):
     return value is not None and (not isinstance(value, float) or math.isfinite(value))
 
 
-def _collect(run, rules, model, task, meta, format, seed):
+def _collect(run, rules, model, task, meta, format, seed, *, duplicates=None):
     if isinstance(run, dict) and (
         format != "robomimic" or rules.keys() & {"files", "npz", "directories"}
     ):
@@ -41,7 +47,9 @@ def _collect(run, rules, model, task, meta, format, seed):
     present = set()
 
     def evidence():
-        if format is None:
+        if "input" in rules:
+            yield from table_rows(run, rules["input"])
+        elif format is None:
             yield from read_run(run, model, task=task, meta=meta, with_evidence=True)
         else:
             for raw in adapted(run, format, seed):
@@ -68,11 +76,11 @@ def _collect(run, rules, model, task, meta, format, seed):
             if ep.conflict:
                 issues["conflict", ep.case_id, "claim"] = ep.source
             for field in rules.get("require", []):
-                if not _has_field(ep, raw, field):
+                if not _has_field(ep, raw, field, mapped="input" in rules):
                     issues["missing_field", ep.case_id, field] = ep.source
             yield ep
 
-    rows = _index(episodes(), "audit")
+    rows = _index(episodes(), "audit", duplicates=duplicates)
     if not rows and not unpaired:
         raise ValueError("no episodes to audit")
     if smoke:
@@ -83,20 +91,39 @@ def _collect(run, rules, model, task, meta, format, seed):
 
 
 def audit(
-    run, *, plan=None, baseline=None, task=None, model=None, meta=None, format=None, seed=None
+    run,
+    *,
+    plan=None,
+    baseline=None,
+    task=None,
+    model=None,
+    meta=None,
+    format=None,
+    seed=None,
+    columns=None,
 ):
     rules = load_plan(plan)
+    if columns is not None:
+        validate_input(columns)
+        if "input" in rules:
+            raise ValueError("choose CLI columns or plan input")
+        rules["input"] = columns
     for name, value in (("model", model), ("task", task)):
         if value is not None and name in rules and rules[name] != value:
             raise ValueError(f"{name} differs from plan")
     selectors = (model or rules.get("model"), task or rules.get("task"), meta)
+    if "input" in rules and any(x is not None for x in (*selectors, format)):
+        raise ValueError("input columns cannot be combined with format, model, task or meta")
     if seed is not None and format != "openpi":
         raise ValueError("--seed requires --format openpi")
     if format is not None and any(x is not None for x in selectors):
         raise ValueError("explicit format cannot be combined with model, task or meta")
     selectors += (format, seed)
-    rows, issues, unpaired, scopes, missing_counts, present = _collect(run, rules, *selectors)
-    parent, previous, prior_unpaired, _, prior_counts, _ = (
+    duplicates = []
+    rows, issues, unpaired, scopes, missing_counts, present = _collect(
+        run, rules, *selectors, duplicates=duplicates
+    )
+    parent, previous, prior_unpaired, prior_scopes, prior_counts, _ = (
         ({}, {}, {}, {}, Counter(), set())
         if baseline is None
         else _collect(baseline, rules, *selectors)
@@ -119,6 +146,15 @@ def audit(
             }
         )
 
+    ambiguous = {key for key, _, _ in duplicates}
+    for key, first, source in duplicates:
+        add("duplicate_case", key, source=source)
+        findings[-1]["first_source"] = first
+    group_by = rules.get("input", {}).get("group_by")
+    current_groups = Counter(scopes.values()) if group_by else Counter()
+    prior_groups = Counter(prior_scopes.values()) if group_by else Counter()
+    new_groups = current_groups.keys() - prior_groups.keys()
+    expected = None
     # A reviewed case list takes precedence over both observed sets.
     if "cases" in rules or baseline is not None:
         expected = set(rules["cases"]) if "cases" in rules else set(parent)
@@ -146,6 +182,8 @@ def audit(
             for (_, group), count in unpaired.items():
                 slots[group] -= count
         for key in sorted(rows.keys() - expected):
+            if "cases" not in rules and scopes[key] in new_groups:
+                continue
             if slots[scopes[key]] > 0:
                 slots[scopes[key]] -= 1
                 continue
@@ -174,7 +212,8 @@ def audit(
             add(code, key, field, "warn" if known else "block", source, known)
         if identity in missing_counts:
             findings[-1]["affected"] = missing_counts[identity]
-    for key in sorted(parent.keys() & rows.keys()):
+    paired = (parent.keys() & rows.keys()) - ambiguous
+    for key in sorted(paired):
         a, b = parent[key], rows[key]
         for field in changed_conditions(a, b):
             add("condition_changed", key, field, "warn", b.source)
@@ -189,6 +228,8 @@ def audit(
 
     def verified_resolution(identity):
         code, key, field = identity
+        if key in ambiguous:
+            return False
         if code == "inconsistent_column":
             return key in rows and field in present
         if code == "missing_array":
@@ -207,11 +248,33 @@ def audit(
         identity for identity in previous.keys() - issues.keys() if verified_resolution(identity)
     )
     inherited = sum(f["inherited"] for f in findings)
-    return {
+    total = len(rows) + len(duplicates) + sum(unpaired.values())
+    if prior_unpaired and "cases" not in rules:
+        expected = None
+    coverage = {
+        "reference": "plan" if "cases" in rules else "baseline" if expected is not None else None,
+        "recorded": total,
+        "unique": len(rows),
+        "duplicates": len(duplicates),
+        "expected": len(expected) if expected is not None else None,
+        "matched": len(expected & rows.keys()) if expected is not None else None,
+        "missing": None,
+        "unexpected": None,
+        "unverified": 0,
+    }
+    if expected is not None:
+        if unpaired and "cases" in rules:
+            coverage["unverified"] = len(absent)
+        else:
+            coverage["missing"] = len(absent)
+        coverage["unexpected"] = sum(f["code"] == "unexpected_case" for f in findings)
+    result = {
         "status": "block" if blocks else "warn" if findings else "pass",
-        "episodes": len(rows) + sum(unpaired.values()),
+        "episodes": total,
+        "coverage": coverage,
+        "successes": None if duplicates or unpaired else sum(ep.success for ep in rows.values()),
         "unpaired": sum(unpaired.values()),
-        "paired": len(parent.keys() & rows.keys()) if baseline is not None else None,
+        "paired": len(paired) if baseline is not None else None,
         "blocking": blocks,
         "warnings": len(findings) - blocks,
         "inherited": inherited,
@@ -223,6 +286,31 @@ def audit(
         ],
         "findings": findings,
     }
+    if group_by:
+        result["group_by"] = group_by
+        result["groups"] = []
+        for group in sorted(current_groups.keys() | prior_groups.keys()):
+            kind = "existing"
+            if baseline is None:
+                kind = "observed"
+            elif group in new_groups:
+                kind = "new"
+            elif group not in current_groups:
+                kind = "missing"
+            result["groups"].append(
+                {
+                    "values": list(group),
+                    "kind": kind,
+                    "unique": current_groups[group],
+                    "baseline": prior_groups[group],
+                }
+            )
+    if duplicates:
+        key, first, source = duplicates[0]
+        result.update(
+            status="invalid", error=f"duplicate audit case {key!r} at {first} and {source}"
+        )
+    return result
 
 
 def summary(result, markdown=False):
@@ -242,6 +330,30 @@ def summary(result, markdown=False):
     ]
     if result["new"] is not None:
         lines[1] += f" · {result['new']} new"
+    coverage = result["coverage"]
+    lines.append(
+        f"{coverage['recorded']} recorded · {coverage['unique']} unique · "
+        f"{coverage['duplicates']} duplicates"
+    )
+    if coverage["reference"]:
+        missing = coverage["missing"]
+        gap = (
+            f"{missing} missing" if missing is not None else f"{coverage['unverified']} unverified"
+        )
+        lines.append(
+            f"Coverage vs {coverage['reference']} · {coverage['matched']}/{coverage['expected']} "
+            f"identities · {gap} · {coverage['unexpected']} unexpected"
+        )
+    else:
+        lines.append("Coverage unknown. Supply --plan or a fully identified --baseline.")
+    groups = result.get("groups", [])
+    if groups:
+        lines.append("Groups by " + _code(", ".join(result["group_by"])))
+        for group in sorted(groups, key=lambda g: g["kind"] == "existing")[:10]:
+            label = _code(", ".join(group["values"]))
+            lines.append(f"- {group['kind'].title()} group {label} · {group['unique']} unique")
+        if len(groups) > 10:
+            lines.append(f"Showing 10 of {len(groups)} groups. Use --json for all groups.")
     if result["unpaired"]:
         lines.append(
             f"{result['unpaired']} without a stable identity. Outcome comparison skipped for those rows."
@@ -251,6 +363,8 @@ def summary(result, markdown=False):
         lines.append(" · ".join(f"{n} {code}" for code, n in counts.items()))
     for item in result["findings"][:20]:
         detail = " · ".join(_code(item[k]) for k in ("case_id", "field", "source") if item[k])
+        if "first_source" in item:
+            detail += " · first at " + _code(item["first_source"])
         if "unverified_ids" in item:
             detail += f" · {len(item['unverified_ids'])} planned IDs unverified"
         if "affected" in item:

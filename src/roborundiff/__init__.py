@@ -19,7 +19,16 @@ def assert_replay(run, *, snapshot=None, meta=None):
 
 
 def assert_audit(
-    run, *, plan=None, baseline=None, task=None, model=None, meta=None, format=None, seed=None
+    run,
+    *,
+    plan=None,
+    baseline=None,
+    task=None,
+    model=None,
+    meta=None,
+    format=None,
+    seed=None,
+    columns=None,
 ):
     """Fail on invalid evidence or blocking findings. Return the full audit for inspection."""
     __tracebackhide__ = True
@@ -33,6 +42,7 @@ def assert_audit(
             meta=meta,
             format=format,
             seed=seed,
+            columns=columns,
         )
     except (ValueError, OSError) as error:
         raise AssertionError(f"Invalid audit: {error}") from error

@@ -105,8 +105,8 @@ def check_outputs(sessions, experiment):
 The [Action](workflows.md#github-actions) uses the runner's Python. Install optional dependencies in that interpreter first. Use `mode: audit` with `format` and, for OpenPI, `seed`. The paired check uses its own mode.
 
 ```yaml
-- run: python -m pip install 'roborundiff[npz]==0.6.0'
-- uses: remote-controlled-man/roborundiff@v0.6.0
+- run: python -m pip install 'roborundiff[npz]==0.7.0'
+- uses: remote-controlled-man/roborundiff@v0.7.0
   with:
     mode: reconcile
     run: experiments/test
