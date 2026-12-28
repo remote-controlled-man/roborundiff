@@ -82,6 +82,11 @@ def _parser():
     source.add_argument("--config", type=Path, help="Expand a TOML evaluation matrix")
     scan.add_argument("run", type=Path)
     for cmd in (plan, scan):
+        cmd.add_argument("--id", help="CSV or JSONL identity columns, comma separated")
+        cmd.add_argument("--success", help="Outcome column for --id (default success)")
+        cmd.add_argument(
+            "--group-by", help="Experiment columns for --id. Allow new baseline groups"
+        )
         cmd.add_argument("--task", help="Task for anonymous LeRobot files")
         cmd.add_argument("--model", help="RoboTwin model")
         cmd.add_argument("--meta", type=Path, help="Local RoboTwin metadata")
@@ -129,12 +134,21 @@ def main(argv=None):
             if args.open and not webbrowser.open(path.as_uri()):
                 raise ValueError("could not start browser")
             return 0
+        if args.command in ("plan", "audit"):
+            columns = {}
+            if args.id is not None:
+                columns["id"] = [name.strip() for name in args.id.split(",")]
+            if args.success is not None:
+                columns["success"] = args.success
+            if args.group_by is not None:
+                columns["group_by"] = [name.strip() for name in args.group_by.split(",")]
         if args.command == "plan":
             print(
                 write_plan(
                     args.run,
                     args.out,
                     config=args.config,
+                    columns=columns or None,
                     task=args.task,
                     model=args.model,
                     meta=args.meta,
@@ -152,6 +166,7 @@ def main(argv=None):
         if args.command == "audit":
             result = audit(
                 args.run,
+                columns=columns or None,
                 plan=args.plan,
                 format=args.format,
                 seed=args.seed,
@@ -165,6 +180,9 @@ def main(argv=None):
                 if args.json
                 else summary(result, args.markdown)
             )
+            if result["status"] == "invalid":
+                print(f"roborundiff: {result['error']}", file=sys.stderr)
+                return 2
             return int(result["status"] == "block")
         if args.command == "record":
             print(record(args.run, args.out, model=args.model, task=args.task, meta=args.meta))

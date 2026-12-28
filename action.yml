@@ -16,6 +16,15 @@ inputs:
   format:
     description: Audit only. Native evidence format
     default: ''
+  id:
+    description: Audit only. Comma-separated CSV or JSONL identity columns
+    default: ''
+  success:
+    description: Audit only. Outcome column for id
+    default: ''
+  group-by:
+    description: Audit only. Comma-separated experiment columns for id
+    default: ''
   seed:
     description: Audit only. Actual OpenPI client seed
     default: ''
@@ -54,6 +63,9 @@ runs:
       shell: bash
       env:
         RRD_FORMAT: ${{ inputs.format }}
+        RRD_ID: ${{ inputs.id }}
+        RRD_SUCCESS: ${{ inputs.success }}
+        RRD_GROUP_BY: ${{ inputs.group-by }}
         RRD_SEED: ${{ inputs.seed }}
         RRD_PLAN: ${{ inputs.plan }}
         RRD_MODE: ${{ inputs.mode }}

@@ -69,3 +69,17 @@ class ActionTest(unittest.TestCase):
         self.assertIn("PASS", self.invoke(0, mode="audit", format="robomimic"))
         self.assertIn("Invalid", self.invoke(2, mode="replay", format="openpi"))
         self.assertIn("Invalid", self.invoke(2, mode="reconcile", baseline="bogus"))
+
+    def test_experiment_columns(self):
+        base = self.root / "old.jsonl"
+        base.write_text('{"arm":"a","seed":1,"won":true}\n')
+        self.run_file.write_text(base.read_text() + '{"arm":"b::error::","seed":1,"won":0}\n')
+        inputs = {
+            "mode": "audit",
+            "id": "seed",
+            "success": "won",
+            "group_by": "arm",
+            "baseline": base.name,
+        }
+        self.assertIn("New group", self.invoke(0, **inputs))
+        self.assertIn("Invalid", self.invoke(2, mode="check", id="seed"))

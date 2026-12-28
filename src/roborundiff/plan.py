@@ -5,8 +5,10 @@ import tomllib
 import zipfile
 from pathlib import Path
 
+from .compare import _index
 from .replay import _cases
 from .schedule import expand
+from .table import table_rows
 
 
 def _names(values, label):
@@ -41,7 +43,7 @@ def load_plan(path):
             raise ValueError("task differs from matrix")
     if type(plan.get("version")) is not int or plan["version"] != 1:
         raise ValueError("expected plan version = 1")
-    checks = {"cases", "require", "files", "directories", "npz"}
+    checks = {"cases", "require", "files", "directories", "npz", "input"}
     unknown = plan.keys() - checks - {"version", "model", "task"}
     if unknown:
         raise ValueError(f"unknown plan keys: {sorted(unknown)}")
@@ -50,6 +52,10 @@ def load_plan(path):
             raise ValueError(f"invalid plan {name}")
     if "cases" in plan:
         _names(plan["cases"], "cases")
+    if "input" in plan:
+        validate_input(plan["input"])
+        if "model" in plan or "task" in plan:
+            raise ValueError("input cannot be combined with model or task")
     if "require" in plan:
         for field in _names(plan["require"], "require"):
             if any(not part.strip() for part in field.split(".")):
@@ -73,11 +79,25 @@ def load_plan(path):
     return plan
 
 
+def validate_input(columns):
+    if not isinstance(columns, dict) or columns.keys() - {"id", "success", "group_by"}:
+        raise ValueError("invalid input mapping")
+    ids = _names(columns.get("id"), "input.id")
+    if "group_by" in columns:
+        groups = _names(columns["group_by"], "input.group_by")
+        ids = groups + ids
+    outcome = columns.get("success", "success")
+    if not isinstance(outcome, str) or not outcome.strip() or outcome in ids:
+        raise ValueError("expected a separate success column")
+
+
 def _string(value):
     return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
-def write_plan(run, out, *, task=None, model=None, meta=None, config=None):
+def write_plan(run, out, *, task=None, model=None, meta=None, config=None, columns=None):
+    if columns and any(x is not None for x in (task, model, meta, config)):
+        raise ValueError("input columns cannot be combined with config or selectors")
     if config is not None:
         if any(x is not None for x in (run, task, model, meta)):
             raise ValueError("--config cannot be combined with a run or selectors")
@@ -86,6 +106,10 @@ def write_plan(run, out, *, task=None, model=None, meta=None, config=None):
             raise ValueError("expected matrix or cases in config")
         cases = rules["cases"]
         task, model = rules.get("task"), rules.get("model")
+    elif columns:
+        validate_input(columns)
+        rules = {"input": columns}
+        cases = _index((ep for ep, _ in table_rows(run, columns)), "plan")
     else:
         rules = {}
         cases = _cases(run, model, task, meta)
@@ -101,7 +125,7 @@ def write_plan(run, out, *, task=None, model=None, meta=None, config=None):
     for key in ("require", "files"):
         if key in rules:
             lines.append(f"{key} = {_string(rules[key])}")
-    for key in ("directories", "npz"):
+    for key in ("directories", "npz", "input"):
         if key in rules:
             lines.append(f"[{key}]")
             for name, values in rules[key].items():

@@ -40,5 +40,14 @@ Reading the current evaluation output again and checking it against a replay sna
 **Evaluation plan**
 A reviewed list of expected scenario IDs and evidence requirements. It can be written before a run or generated from a trusted example. Outcomes may vary.
 
+**Case identity**
+The stable combination of scenario attributes that distinguishes one intended trial. Intentional repeats need a replicate identifier.
+
+**Evaluation group**
+A set of cases for one experiment, such as a model or a control condition. An existing group has corresponding baseline evidence. A new group has none.
+
+**Case coverage**
+The fraction of expected identities observed at least once. Repeating an identity adds a record without increasing coverage.
+
 **Inherited finding**
 An issue already present in the supplied parent for the same case and evidence field. An audit reports it separately from a newly introduced failure.
