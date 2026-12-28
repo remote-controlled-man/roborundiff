@@ -4,6 +4,8 @@
 
 ## A fixed upstream defect
 
+[Replay the pinned scheduler or count the individual starts offline](rlinf-coverage.md). Only 18 missing starts were shared across all four rank counts.
+
 [RLinf's contributor](https://github.com/RLinf/RLinf/issues/1273#issuecomment-4733564268) confirmed that repeated states had affected scores. The [original PR workflow](https://github.com/RLinf/RLinf/actions/runs/26795423828) eventually passed after a retry. That does not establish which DreamZero settings it tested. [RLinf fixed the issue](https://github.com/RLinf/RLinf/pull/1289).
 
 We replayed [the old scheduler](https://github.com/RLinf/RLinf/blob/5d75412a245847a2b293a7498574dc67b46dea78/rlinf/envs/libero/libero_env.py#L455-L468) and [the fix](https://github.com/RLinf/RLinf/blob/888c76fa1ead1d7cf28cd035ec4b64910a6b0cd3/rlinf/envs/libero/libero_env.py#L791-L825) using [128 parallel environments](https://github.com/RLinf/RLinf/blob/5d75412a245847a2b293a7498574dc67b46dea78/evaluations/libero/libero_spatial_dreamzero_eval.yaml#L39-L49), four batches, ten tasks and 50 starts per task. We extracted task and trial IDs from the actual scheduling and reset logic, stubbed completion and held outcomes constant. One, two, four and eight process partitions produced the same coverage. These are controlled replays of one known defect. We did not have the original episode logs or run a model.
