@@ -12,6 +12,76 @@ from roborundiff.read import read_run
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
+def test_rlinf_coverage_trace(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-I", EXAMPLES / "rlinf_coverage.py"],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "ranks version recorded unique repeats missing unexpected",
+        *[
+            f"{ranks} {row}"
+            for ranks in (1, 2, 4, 8)
+            for row in ("before 512 384 128 116 0", "after 500 500 0 0 0")
+        ],
+    ]
+    assert not list(tmp_path.iterdir())
+
+
+def test_rlinf_export_preserves_counted_trials(tmp_path):
+    dst = tmp_path / "trial-files"
+    cmd = [sys.executable, EXAMPLES / "rlinf_coverage.py", "--out", dst]
+    subprocess.run(cmd, check=True, capture_output=True)
+    assert (dst / "plan.toml").exists()
+    bad_sets = []
+    for ranks in (1, 2, 4, 8):
+        for version in ("before", "after"):
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "roborundiff",
+                    "audit",
+                    dst / f"{version}_{ranks}.jsonl",
+                    "--plan",
+                    dst / "plan.toml",
+                    "--json",
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            assert result.returncode == (2 if version == "before" else 0)
+            data = json.loads(result.stdout)
+            if version == "before":
+                missing = {f["case_id"] for f in data["findings"] if f["code"] == "missing_case"}
+                assert len(missing) == 116
+                assert data["coverage"]["duplicates"] == 128
+                bad_sets.append(missing)
+            else:
+                assert data["coverage"]["matched"] == data["episodes"] == 500
+    assert len(set.intersection(*bad_sets)) == 18
+    assert subprocess.run(cmd, check=False, capture_output=True).returncode != 0
+
+
+def test_rlinf_rejects_changed_sources_before_export(tmp_path):
+    (tmp_path / "base.env.py").write_text("raise RuntimeError('unexpected code')")
+    dst = tmp_path / "out"
+    result = subprocess.run(
+        [sys.executable, "-I", EXAMPLES / "rlinf_coverage.py", "--sources", tmp_path, "--out", dst],
+        text=True,
+        check=False,
+        capture_output=True,
+    )
+    assert result.returncode != 0
+    assert "checksum mismatch for base.env.py" in result.stderr
+    assert not dst.exists()
+
+
 class ExportTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 928 362" role="img" aria-labelledby="title desc">
+  <title id="title">Which of 500 planned starts were counted?</title>
+  <desc id="desc">In a controlled RLinf schedule replay, 128 starts were counted twice, 256 once and 116 never. The missing starts moved across the four rank counts. After the fix all 500 were counted once.</desc>
+  <rect width="928" height="362" rx="12" fill="#101e2c"/>
+  <g font-family="system-ui, sans-serif" fill="#f5fafb">
+    <text x="26" y="38" font-size="22" font-weight="600">Same coverage, different missing starts</text>
+    <rect x="26" y="61" width="14" height="14" rx="2" fill="#ff997d"/>
+    <text x="48" y="74" font-size="15">Missing</text>
+    <rect x="213" y="61" width="14" height="14" rx="2" fill="#50c6b3"/>
+    <text x="235" y="74" font-size="15">Counted once</text>
+    <rect x="400" y="61" width="14" height="14" rx="2" fill="#a899ff"/>
+    <text x="422" y="74" font-size="15">Counted twice</text>
+    <text x="26" y="120" font-size="16">1 rank</text>
+    <rect x="126" y="100" width="194.56" height="28" fill="#a899ff"/>
+    <rect x="320.56" y="100" width="389.12" height="28" fill="#50c6b3"/>
+    <rect x="709.68" y="100" width="176.32" height="28" fill="#ff997d"/>
+    <text x="26" y="163" font-size="16">2 ranks</text>
+    <rect x="126" y="143" width="97.28" height="28" fill="#a899ff"/>
+    <rect x="223.28" y="143" width="194.56" height="28" fill="#50c6b3"/>
+    <rect x="417.84" y="143" width="88.16" height="28" fill="#ff997d"/>
+    <rect x="506" y="143" width="97.28" height="28" fill="#a899ff"/>
+    <rect x="603.28" y="143" width="194.56" height="28" fill="#50c6b3"/>
+    <rect x="797.84" y="143" width="88.16" height="28" fill="#ff997d"/>
+    <text x="26" y="206" font-size="16">4 ranks</text>
+    <rect x="126" y="186" width="48.64" height="28" fill="#a899ff"/>
+    <rect x="174.64" y="186" width="97.28" height="28" fill="#50c6b3"/>
+    <rect x="271.92" y="186" width="44.08" height="28" fill="#ff997d"/>
+    <rect x="316" y="186" width="48.64" height="28" fill="#a899ff"/>
+    <rect x="364.64" y="186" width="97.28" height="28" fill="#50c6b3"/>
+    <rect x="461.92" y="186" width="44.08" height="28" fill="#ff997d"/>
+    <rect x="506" y="186" width="48.64" height="28" fill="#a899ff"/>
+    <rect x="554.64" y="186" width="97.28" height="28" fill="#50c6b3"/>
+    <rect x="651.92" y="186" width="44.08" height="28" fill="#ff997d"/>
+    <rect x="696" y="186" width="48.64" height="28" fill="#a899ff"/>
+    <rect x="744.64" y="186" width="97.28" height="28" fill="#50c6b3"/>
+    <rect x="841.92" y="186" width="44.08" height="28" fill="#ff997d"/>
+    <text x="26" y="249" font-size="16">8 ranks</text>
+    <rect x="126" y="229" width="24.32" height="28" fill="#a899ff"/>
+    <rect x="150.32" y="229" width="48.64" height="28" fill="#50c6b3"/>
+    <rect x="198.96" y="229" width="21.28" height="28" fill="#ff997d"/>
+    <rect x="220.24" y="229" width="24.32" height="28" fill="#a899ff"/>
+    <rect x="244.56" y="229" width="48.64" height="28" fill="#50c6b3"/>
+    <rect x="293.2" y="229" width="21.28" height="28" fill="#ff997d"/>
+    <rect x="314.48" y="229" width="24.32" height="28" fill="#a899ff"/>
+    <rect x="338.8" y="229" width="48.64" height="28" fill="#50c6b3"/>
+    <rect x="387.44" y="229" width="21.28" height="28" fill="#ff997d"/>
+    <rect x="408.72" y="229" width="24.32" height="28" fill="#a899ff"/>
+    <rect x="433.04" y="229" width="48.64" height="28" fill="#50c6b3"/>
+    <rect x="481.68" y="229" width="21.28" height="28" fill="#ff997d"/>
+    <rect x="502.96" y="229" width="24.32" height="28" fill="#a899ff"/>
+    <rect x="527.28" y="229" width="48.64" height="28" fill="#50c6b3"/>
+    <rect x="575.92" y="229" width="21.28" height="28" fill="#ff997d"/>
+    <rect x="597.2" y="229" width="24.32" height="28" fill="#a899ff"/>
+    <rect x="621.52" y="229" width="48.64" height="28" fill="#50c6b3"/>
+    <rect x="670.16" y="229" width="21.28" height="28" fill="#ff997d"/>
+    <rect x="691.44" y="229" width="24.32" height="28" fill="#a899ff"/>
+    <rect x="715.76" y="229" width="48.64" height="28" fill="#50c6b3"/>
+    <rect x="764.4" y="229" width="21.28" height="28" fill="#ff997d"/>
+    <rect x="785.68" y="229" width="24.32" height="28" fill="#a899ff"/>
+    <rect x="810" y="229" width="48.64" height="28" fill="#50c6b3"/>
+    <rect x="858.64" y="229" width="27.36" height="28" fill="#ff997d"/>
+    <text x="26" y="300" font-size="16">Fixed · all</text>
+    <rect x="126" y="280" width="760" height="28" fill="#50c6b3"/>
+    <text x="126" y="340" fill="#bfceda" font-size="15">First start</text>
+    <text x="506" y="340" text-anchor="middle" fill="#bfceda" font-size="15">500 planned task and trial pairs in interleaved order</text>
+    <text x="886" y="340" text-anchor="end" fill="#bfceda" font-size="15">Last start</text>
+  </g>
+</svg>

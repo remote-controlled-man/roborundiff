@@ -13,16 +13,48 @@
   <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="#检查-csv-和-jsonl">CSV / JSONL</a> · <a href="#检查一次-pr">PR 检查</a> · <a href="#用-pytest-和-github-actions-回放">pytest 与 CI</a> · <a href="docs/workflows.md">接入指南</a> · <a href="docs/formats.md">格式</a> · <a href="docs/evidence.md">案例</a>
 </p>
 
+**已有评测结果？** [直接检查自己的文件](#快速开始) · [带一个问题来，或参加 10 分钟试用](https://github.com/remote-controlled-man/roborundiff/issues/5)
+
 [![LeRobot PushT 的 500 对评测记录中，Diffusion Policy 相对 VQ-BeT 新增 124 次成功，丢掉 88 个原本能完成的场景，另 288 对结果不变。](docs/pusht.svg)](docs/workflows.md#replay-pusht)
 
 **多成功了 36 次，却丢掉了原本能完成的 88 个场景。** 每个标记对应一对 [LeRobot PushT 记录](docs/workflows.md#replay-pusht)。左上角的第一个减号是种子 `100000`，VQ-BeT 成功，Diffusion Policy 失败。
 
 ## 快速开始
 
-在 Python 3.11+ 虚拟环境里从 [PyPI](https://pypi.org/project/roborundiff/) 安装 RoboRunDiff。内置示例无需 GPU、模拟器、API 密钥或额外数据集。
+在 Python 3.11+ 虚拟环境中安装。审计在本地读取已有结果，无需重跑模型、启动模拟器或上传文件。
 
 ```bash
-python -m pip install roborundiff
+python -m pip install roborundiff==0.7.0
+```
+
+### 用自己的文件
+
+选一行，把示例路径和参数换成自己的。[还没有文件？先跑示例](#试跑内置示例)。
+
+| 手头的文件 | 第一条命令 |
+| --- | --- |
+| LeRobot，`per_task` 中有逐局结果 | `roborundiff audit eval_info.json` |
+| LeRobot 单任务文件，没有 `per_task` 字段 | `roborundiff audit eval_info.json --task pusht` |
+| CSV 或 JSONL，每局一行 | `roborundiff audit episodes.csv --id task,init --success won` |
+| OpenPI LIBERO 客户端日志 | `roborundiff audit client.log --format openpi --seed 7` |
+| RobotUse，同时保存了 `summary.json` 和 `verifier.json` | `roborundiff audit sessions --format robotuse` |
+
+LeRobot 提示需要 `--task` 时，即使只查一个文件，也要填实际任务名。OpenPI 的种子请从启动命令中核实。表格要选出能唯一标识一局的列，计划内重复请加重复编号。裁判结果列叫 `success` 时可省略 `--success`。[其他格式](#接入自己的评测)
+
+用单任务命令检查[公开 PushT 文件](https://huggingface.co/lerobot/vqbet_pusht/resolve/7ce0176df21f24097fec4f1d3ffbb95573eaffc3/eval_info.json)，最后两行是
+
+```text
+500 recorded · 500 unique · 0 duplicates
+Coverage unknown. Supply --plan or a fully identified --baseline.
+```
+
+**这说明了什么？** 文件中有 500 个不同的 ID。要确认计划中的起点都跑过，请[从启动配置建立计划](docs/native-audit.md#plan-before-evaluation)。有可比的旧结果时，表格命令可加 `--baseline previous.csv`。发现重复时退出码为 2，加 `--json` 可查看全部位置。[允许新增实验组](docs/tables.md#strict-suites-and-growing-experiments)
+
+**Robot Evaluation Clinic** · [提一个评测问题，或报名参加 10 分钟首次试用](https://github.com/remote-controlled-man/roborundiff/issues/5)。只说文件类型和疑问就够了。请把日志和隐私信息留在本地。
+
+### 试跑内置示例
+
+```bash
 roborundiff demo
 ```
 
@@ -46,7 +78,7 @@ roborundiff report --open
 
 ## 检查 CSV 和 JSONL
 
-**跑了 512 局，为什么还漏了 116 个起点？** 在 [RLinf 历史调度代码的离线重放](docs/validation-0.7.md)中，计划覆盖 500 个起点，实际只有 384 个不同起点，另有 128 条重复记录。上游已经修复。v0.7.0 能在同一份报告里列出重复位置和漏跑清单。
+**跑了 512 局，为什么还漏了 116 个起点？** 在 [RLinf 历史调度代码的离线重放](docs/rlinf-coverage.md)中，计划覆盖 500 个起点，实际只有 384 个不同起点，另有 128 条重复记录。上游已经修复。[只用 Python 标准库复核逐局记录](docs/rlinf-coverage.md#recount-offline)。
 
 已有逐局文件时，指定能唯一标识一次试验的列。这里的 `won` 是裁判给出的布尔值或 0/1。
 

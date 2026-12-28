@@ -13,16 +13,48 @@ Find missing trials, repeated episodes and policy regressions in robot evaluatio
   <a href="#quick-start">Quick start</a> · <a href="#audit-csv-and-jsonl">CSV / JSONL</a> · <a href="#audit-a-pull-request">PR audit</a> · <a href="#replay-in-pytest-and-github-actions">pytest &amp; CI</a> · <a href="docs/workflows.md">Guides</a> · <a href="docs/formats.md">Formats</a> · <a href="docs/evidence.md">Cases</a> · <a href="README.zh-CN.md">中文</a>
 </p>
 
+**Already have an evaluation?** [Start with your file](#quick-start) · [Ask about a run or join a 10-minute review](https://github.com/remote-controlled-man/roborundiff/issues/5)
+
 [![500 LeRobot PushT episodes. Diffusion Policy gained 124 cases and lost 88 compared with VQ-BeT. The other 288 outcomes were unchanged.](docs/pusht.svg)](docs/workflows.md#replay-pusht)
 
 **The higher-scoring policy failed 88 cases the baseline solved.** Each mark is one [LeRobot PushT pair](docs/workflows.md#replay-pusht). The first minus sign is seed `100000`. VQ-BeT succeeded there. Diffusion Policy failed.
 
 ## Quick start
 
-Install [RoboRunDiff from PyPI](https://pypi.org/project/roborundiff/) in a Python 3.11+ virtual environment. The bundled demo needs no GPU, simulator, API key or dataset download.
+Install in a Python 3.11+ virtual environment. The audit reads saved results locally. No model, simulator or file upload required.
 
 ```bash
-python -m pip install roborundiff
+python -m pip install roborundiff==0.7.0
+```
+
+### Use your own file
+
+Choose one row. Replace the path and example fields with yours. [No file yet? Run the demo](#try-the-demo).
+
+| What did your evaluator save? | First command |
+| --- | --- |
+| LeRobot, with `per_task` entries containing episode results | `roborundiff audit eval_info.json` |
+| Single-task LeRobot, no `per_task` field | `roborundiff audit eval_info.json --task pusht` |
+| CSV or JSONL with one row per trial | `roborundiff audit episodes.csv --id task,init --success won` |
+| OpenPI LIBERO client log | `roborundiff audit client.log --format openpi --seed 7` |
+| RobotUse session with both `summary.json` and `verifier.json` | `roborundiff audit sessions --format robotuse` |
+
+If LeRobot asks for `--task`, use the actual task even for one file. For OpenPI use the seed from the launch command. For tables choose columns that identify a trial, including a replicate ID for intended repeats. Omit `--success` if the verdict column is `success`. [Other formats](#check-your-own-runs)
+
+On the [public PushT export](https://huggingface.co/lerobot/vqbet_pusht/resolve/7ce0176df21f24097fec4f1d3ffbb95573eaffc3/eval_info.json), the single-task command ends with
+
+```text
+500 recorded · 500 unique · 0 duplicates
+Coverage unknown. Supply --plan or a fully identified --baseline.
+```
+
+**What did that prove?** The file had 500 distinct IDs. To check which IDs should have run, [use a plan from the launcher](docs/native-audit.md#plan-before-evaluation). For a comparable previous run, add `--baseline previous.csv` to the table command. A duplicate returns exit 2. Add `--json` for all locations. [Allow new experiment groups](docs/tables.md#strict-suites-and-growing-experiments)
+
+**Robot Evaluation Clinic** · [Ask about a result or volunteer for a ten-minute first try](https://github.com/remote-controlled-man/roborundiff/issues/5). A file type and a question are enough. Keep logs and private data local.
+
+### Try the demo
+
+```bash
 roborundiff demo
 ```
 
@@ -46,7 +78,7 @@ On a remote machine, copy `roborundiff-report/` and open `index.html` locally. F
 
 ## Audit CSV and JSONL
 
-**How could 512 episodes miss 116 planned starts?** A [replay of a historical RLinf scheduler](docs/validation-0.7.md) covered 384 of 500 starts and counted 128 repeats. RLinf has fixed the bug. RoboRunDiff 0.7.0 shows duplicate locations and missing IDs in one audit.
+**How could 512 episodes miss 116 planned starts?** A [replay of a historical RLinf scheduler](docs/rlinf-coverage.md) covered 384 of 500 starts and counted 128 repeats. RLinf has fixed the bug. [Recount every trial with standard Python](docs/rlinf-coverage.md#recount-offline).
 
 Point the CLI at the file your evaluator already writes. Here `task` and `init` identify a trial, and `won` is a boolean or 0/1 verdict.
 
