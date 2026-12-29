@@ -22,6 +22,16 @@ One file establishes how many distinct identities were recorded. To check which 
 
 An equivalent JSONL row is `{"model":"small","task":"drawer","init":0,"won":true}`. A mapped directory reads **all immediate .csv and .jsonl files** in sorted order. Keep summary tables and unrelated shards elsewhere. A malformed or empty shard invalidates the audit. Other file extensions in the directory are ignored. Pass a file directly when in doubt.
 
+## Use a schedule without scores
+
+If your scheduler saved `starts.csv` with one `model,task,init` combination per row, keep it separate from the results. A row in the schedule can be missing from both evaluation runs. Comparing them only to one another would miss it.
+
+```sh
+roborundiff audit episodes.csv --id model,task,init --success won --plan starts.csv
+```
+
+Use [`plan --from-ids`](audit.md#use-an-existing-list-of-trials) to save the mapping and identities for future runs. A row list, like a TOML case list, covers all groups.
+
 ## Strict suites and growing experiments
 
 ```sh
@@ -71,7 +81,7 @@ assert_audit("current.csv", baseline="previous.csv",
 ```
 
 ```yaml
-- uses: remote-controlled-man/roborundiff@v0.7.0
+- uses: remote-controlled-man/roborundiff@v0.8.0
   with:
     mode: audit
     run: current.csv

@@ -24,7 +24,7 @@
 在 Python 3.11+ 虚拟环境中安装。审计在本地读取已有结果，无需重跑模型、启动模拟器或上传文件。
 
 ```bash
-python -m pip install roborundiff==0.7.0
+python -m pip install roborundiff==0.8.0
 ```
 
 ### 用自己的文件
@@ -41,14 +41,19 @@ python -m pip install roborundiff==0.7.0
 
 LeRobot 提示需要 `--task` 时，即使只查一个文件，也要填实际任务名。OpenPI 的种子请从启动命令中核实。表格要选出能唯一标识一局的列，计划内重复请加重复编号。裁判结果列叫 `success` 时可省略 `--success`。[其他格式](#接入自己的评测)
 
-用单任务命令检查[公开 PushT 文件](https://huggingface.co/lerobot/vqbet_pusht/resolve/7ce0176df21f24097fec4f1d3ffbb95573eaffc3/eval_info.json)，最后两行是
+用单任务命令检查[公开 PushT 文件](https://huggingface.co/lerobot/vqbet_pusht/resolve/7ce0176df21f24097fec4f1d3ffbb95573eaffc3/eval_info.json)，以下是报告节选
 
 ```text
 500 recorded · 500 unique · 0 duplicates
-Coverage unknown. Supply --plan or a fully identified --baseline.
+Coverage unknown. Supply expected identities or a fully identified baseline.
+LeRobot · episode_ix, seed and success
+Overall · 285/500 succeeded
+Checked where present · aggregated.pc_success
 ```
 
-**这说明了什么？** 文件中有 500 个不同的 ID。要确认计划中的起点都跑过，请[从启动配置建立计划](docs/native-audit.md#plan-before-evaluation)。有可比的旧结果时，表格命令可加 `--baseline previous.csv`。发现重复时退出码为 2，加 `--json` 可查看全部位置。[允许新增实验组](docs/tables.md#strict-suites-and-growing-experiments)
+**PASS 核验了什么？** 500 个身份各出现一次，逐局重算的 57% 与文件里的成功率相符。没有独立计划，无法确认是否漏跑。报告还会注明未核验的内容，例如每局时长和终止后的奖励。
+
+假如逐局记录是 8 局成功 4 局，文件却写了 99%，[LeRobot 审计](docs/audit.md#lerobot-success-rates)会显示 `WARN`，列出相差的 49 个百分点。仅这项警告不会阻断 CI。用 `--json` 查看字段和数值。
 
 **Robot Evaluation Clinic** · [提一个评测问题，或报名参加 10 分钟首次试用](https://github.com/remote-controlled-man/roborundiff/issues/5)。只说文件类型和疑问就够了。请把日志和隐私信息留在本地。
 
@@ -83,11 +88,13 @@ roborundiff report --open
 已有逐局文件时，指定能唯一标识一次试验的列。这里的 `won` 是裁判给出的布尔值或 0/1。
 
 ```sh
-roborundiff audit episodes.csv --id task,init --success won
+roborundiff audit episodes.csv --plan starts.csv --id task,init --success won
 roborundiff audit current.jsonl --baseline previous.jsonl --group-by model --id task,init
 ```
 
-第一条命令能查重复。要查漏跑，请加 `--plan suite.toml` 或可信基线。第二条命令使用默认的 `success` 列，允许新增模型组，同时检查旧组是否丢失。计划内的重复试验需要单独的重复编号。
+第一条命令直接读取评测前导出的 `starts.csv`。每行是一对 `task,init`，无需成绩列。即使新旧结果都漏掉同一行，[独立清单](docs/audit.md#use-an-existing-list-of-trials)也能发现缺口。JSONL 同样适用。
+
+第二条命令只与基线比较，使用默认的 `success` 列。新增模型组没有可配对的旧结果，报告会单独列出。计划内的重复试验需要单独的重复编号。
 
 [字段映射与分组规则](docs/tables.md) · [12 个项目的实测结果](docs/validation-0.7.md)
 
@@ -114,15 +121,17 @@ RoboRunDiff audit · PASS · 12 episodes · 3 paired
 0 blocking · 0 warnings · 0 inherited · 9 resolved · 0 new
 12 recorded · 12 unique · 0 duplicates
 Coverage vs plan · 12/12 identities · 0 missing · 0 unexpected
+Plan · `roborundiff.toml`
+Outcome comparison · 3 pairs vs `base`
 ```
 
 报告会列出补回的 9 个 ID。两次都没跑的计划用例仍会阻断。如果只想检查证据完整性，可去掉 `--baseline`，避免策略的随机波动影响结果。已有可信的完整样本时，也可以用 `roborundiff plan runs/base` 生成清单后再核对。
 
 | PR 结果 | 退出码 | 示例 |
 | --- | --- | --- |
-| `pass` / `warn` | 0 | 检查通过、历史问题或 playbook 变化 |
+| `pass` / `warn` | 0 | 检查通过、历史问题或 LeRobot 成功率警告 |
 | `block` | 1 | 清单里的种子缺失，或本次丢失必需的指标 |
-| `invalid` | 2 | 场景 ID 重复，或评测器数据相互矛盾 |
+| `invalid` | 2 | 场景 ID 重复或成功次数与逐局结果不符 |
 
 [接入 pytest 或 Action](docs/audit.md) · [清单格式](docs/native-audit.md) · [7 个项目的复验结果](docs/validation-0.6.md)
 
@@ -162,7 +171,7 @@ python -m pytest -q tests/robot.rrd.json
 - uses: actions/setup-python@v7
   with:
     python-version: '3.12'
-- uses: remote-controlled-man/roborundiff@v0.7.0
+- uses: remote-controlled-man/roborundiff@v0.8.0
 ```
 
 离线回放会重新读取已有产物。要测到**刚改的导出逻辑**，请[在测试中生成临时文件并调用 `assert_replay`](docs/workflows.md#offline-replay)，或在 Action 前生成当前产物。要判断新策略的实际表现，先运行评测，再[对比两次结果](#接入自己的评测)。

@@ -24,7 +24,7 @@ Find missing trials, repeated episodes and policy regressions in robot evaluatio
 Install in a Python 3.11+ virtual environment. The audit reads saved results locally. No model, simulator or file upload required.
 
 ```bash
-python -m pip install roborundiff==0.7.0
+python -m pip install roborundiff==0.8.0
 ```
 
 ### Use your own file
@@ -41,14 +41,19 @@ Choose one row. Replace the path and example fields with yours. [No file yet? Ru
 
 If LeRobot asks for `--task`, use the actual task even for one file. For OpenPI use the seed from the launch command. For tables choose columns that identify a trial, including a replicate ID for intended repeats. Omit `--success` if the verdict column is `success`. [Other formats](#check-your-own-runs)
 
-On the [public PushT export](https://huggingface.co/lerobot/vqbet_pusht/resolve/7ce0176df21f24097fec4f1d3ffbb95573eaffc3/eval_info.json), the single-task command ends with
+On the [public PushT export](https://huggingface.co/lerobot/vqbet_pusht/resolve/7ce0176df21f24097fec4f1d3ffbb95573eaffc3/eval_info.json), the single-task command reports these details
 
 ```text
 500 recorded · 500 unique · 0 duplicates
-Coverage unknown. Supply --plan or a fully identified --baseline.
+Coverage unknown. Supply expected identities or a fully identified baseline.
+LeRobot · episode_ix, seed and success
+Overall · 285/500 succeeded
+Checked where present · aggregated.pc_success
 ```
 
-**What did that prove?** The file had 500 distinct IDs. To check which IDs should have run, [use a plan from the launcher](docs/native-audit.md#plan-before-evaluation). For a comparable previous run, add `--baseline previous.csv` to the table command. A duplicate returns exit 2. Add `--json` for all locations. [Allow new experiment groups](docs/tables.md#strict-suites-and-growing-experiments)
+**What did PASS cover?** Each of 500 identities appeared once. The 57% success rate in the file agrees with the episode outcomes. Coverage is still unknown without an expected set. The report also names limits such as episode length and post-terminal rewards.
+
+If 4 of 8 episodes succeeded but the file reports 99%, the [LeRobot audit](docs/audit.md#lerobot-success-rates) shows a `WARN` with a 49 percentage point gap. This warning alone leaves CI green. Use `--json` for the field names and both values.
 
 **Robot Evaluation Clinic** · [Ask about a result or volunteer for a ten-minute first try](https://github.com/remote-controlled-man/roborundiff/issues/5). A file type and a question are enough. Keep logs and private data local.
 
@@ -83,11 +88,13 @@ On a remote machine, copy `roborundiff-report/` and open `index.html` locally. F
 Point the CLI at the file your evaluator already writes. Here `task` and `init` identify a trial, and `won` is a boolean or 0/1 verdict.
 
 ```sh
-roborundiff audit episodes.csv --id task,init --success won
+roborundiff audit episodes.csv --plan starts.csv --id task,init --success won
 roborundiff audit current.jsonl --baseline previous.jsonl --group-by model --id task,init
 ```
 
-The first command checks duplicates. Supply `--plan suite.toml` or a trusted baseline to find omissions. The second uses the default `success` column and permits new models while checking all old groups. Include a replicate ID for intentional repeats.
+The first command reads `starts.csv` from the scheduler. Each row supplies one `task,init` pair without a score. An [independent list](docs/audit.md#use-an-existing-list-of-trials) catches a trial even if it went missing in both runs. A JSONL list works too.
+
+The second command compares against a baseline using the default `success` column. The report lists new models separately because they have no prior outcomes to compare. Include a replicate ID for intentional repeats.
 
 [Column mapping and group rules](docs/tables.md) · [Results across 12 projects](docs/validation-0.7.md)
 
@@ -114,15 +121,17 @@ RoboRunDiff audit · PASS · 12 episodes · 3 paired
 0 blocking · 0 warnings · 0 inherited · 9 resolved · 0 new
 12 recorded · 12 unique · 0 duplicates
 Coverage vs plan · 12/12 identities · 0 missing · 0 unexpected
+Plan · `roborundiff.toml`
+Outcome comparison · 3 pairs vs `base`
 ```
 
 The report lists each restored ID. A planned case missing on both sides still blocks. Omit `--baseline` to check evidence without gating on stochastic outcomes. If a complete reference already exists, `roborundiff plan runs/base` saves its IDs for review.
 
 | PR result | Exit | Example |
 | --- | --- | --- |
-| `pass` / `warn` | 0 | Clean run, inherited issue or changed playbook |
+| `pass` / `warn` | 0 | No findings, an inherited issue or a LeRobot percentage warning |
 | `block` | 1 | Missing planned seed or newly missing required metric |
-| `invalid` | 2 | Duplicate identity or inconsistent evaluator data |
+| `invalid` | 2 | Duplicate identity or inconsistent success count |
 
 [Set up pytest or the Action](docs/audit.md) · [Plan formats](docs/native-audit.md) · [Seven-project validation](docs/validation-0.6.md)
 
@@ -162,7 +171,7 @@ In your project, review and commit the sample and `tests/robot.rrd.json` once. A
 - uses: actions/setup-python@v7
   with:
     python-version: '3.12'
-- uses: remote-controlled-man/roborundiff@v0.7.0
+- uses: remote-controlled-man/roborundiff@v0.8.0
 ```
 
 Replay rereads saved data offline. To test **your code change**, [export to a temporary file and call `assert_replay`](docs/workflows.md#offline-replay), or generate the current run before the Action. To assess a new policy, evaluate it first and [compare runs](#check-your-own-runs).

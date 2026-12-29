@@ -65,7 +65,9 @@ def _parser():
     plan.add_argument("--out", type=Path, default=Path("roborundiff.toml"))
     scan = commands.add_parser("audit", help="Flag new evidence gaps and report existing issues")
     scan.add_argument("--baseline", type=Path, help="Trusted parent output for this same suite")
-    scan.add_argument("--plan", type=Path, help="Reviewed TOML plan")
+    scan.add_argument(
+        "--plan", type=Path, help="Reviewed TOML plan or independent CSV/JSONL rows with --id"
+    )
     scan.add_argument("--format", choices=FORMATS)
     scan.add_argument("--seed", type=int, help="Actual OpenPI client seed")
     paired = commands.add_parser(
@@ -79,6 +81,9 @@ def _parser():
         display.add_argument("--json", action="store_true")
     source = plan.add_mutually_exclusive_group(required=True)
     source.add_argument("run", nargs="?", type=Path)
+    source.add_argument(
+        "--from-ids", type=Path, help="Freeze CSV/JSONL identity rows without scores"
+    )
     source.add_argument("--config", type=Path, help="Expand a TOML evaluation matrix")
     scan.add_argument("run", type=Path)
     for cmd in (plan, scan):
@@ -148,6 +153,7 @@ def main(argv=None):
                     args.run,
                     args.out,
                     config=args.config,
+                    from_ids=args.from_ids,
                     columns=columns or None,
                     task=args.task,
                     model=args.model,

@@ -87,7 +87,7 @@ def _outcome(row, name):
     return _verdict(row[name])
 
 
-def _read_table(run):
+def table_paths(run):
     root = Path(run)
     files = (
         sorted(p for p in root.iterdir() if p.suffix in (".csv", ".jsonl"))
@@ -96,7 +96,11 @@ def _read_table(run):
     )
     if not files:
         raise ValueError("no CSV or JSONL files")
-    for path in files:
+    return files
+
+
+def _read_table(run):
+    for path in table_paths(run):
         seen = False
         for record in _records(path):
             seen = True
@@ -105,7 +109,7 @@ def _read_table(run):
             raise ValueError(f"{path.name}: no rows")
 
 
-def table_rows(run, columns):
+def _identified(run, columns):
     groups = columns.get("group_by", [])
     ids = [name for name in columns["id"] if name not in groups]
     for source, raw in _read_table(run):
@@ -115,6 +119,24 @@ def table_rows(run, columns):
                 raw[SCOPE] = tuple(group)
             values = group + [_value(raw, name) for name in ids]
             key = values[0] if len(values) == 1 else json.dumps(values, separators=(",", ":"))
+            yield source, raw, key
+        except (KeyError, TypeError, ValueError) as e:
+            raise ValueError(f"{source}: {e}") from e
+
+
+def table_ids(path, columns):
+    """Keep the supplied combinations. An identity list has no outcome contract."""
+    seen = {}
+    for source, _, key in _identified(path, columns):
+        if key in seen:
+            raise ValueError(f"duplicate plan case {key!r} at {seen[key]} and {source}")
+        seen[key] = source
+    return list(seen)
+
+
+def table_rows(run, columns):
+    for source, raw, key in _identified(run, columns):
+        try:
             ok = _outcome(raw, columns.get("success", "success"))
             claim = raw.get("claim")
             row = {"case_id": key, "success": ok, "claim": None if claim == "" else claim}

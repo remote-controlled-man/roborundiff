@@ -12,7 +12,7 @@ SNAPSHOT_SUFFIX = ".rrd.json"
 SNAPSHOT_KEYS = {"version", "model", "task", "needs_meta", "cases"}
 
 
-def _json_rows(path, task, model, audit):
+def _json_rows(path, task, model, audit, on_lerobot=None):
     with path.open(encoding="utf-8") as stream:
         if path.suffix == ".jsonl":
             if model:
@@ -37,9 +37,13 @@ def _json_rows(path, task, model, audit):
                 "per_episode" in data or "per_task" in data or (audit and "successes" in data)
             ):
                 if path.name == "eval_info.json":
-                    yield from lerobot_directory(data, path, task, audit=audit)
+                    yield from lerobot_directory(
+                        data, path, task, audit=audit, on_lerobot=on_lerobot
+                    )
                 else:
                     yield from lerobot(data, path.name, task, {}, audit=audit)
+                    if on_lerobot:
+                        on_lerobot(path, data, {}, task)
                 return
             if path.name == "eval_info.json" and any(
                 path.with_name(name).exists() for name in ("metrics.json", "task_descriptions.json")
@@ -147,7 +151,7 @@ def _episode(row, source, metadata):
     )
 
 
-def read_run(path, model=None, *, task=None, meta=None, with_evidence=False):
+def read_run(path, model=None, *, task=None, meta=None, with_evidence=False, on_lerobot=None):
     path = Path(path)
     if meta is not None:
         meta = Path(meta)
@@ -177,7 +181,7 @@ def read_run(path, model=None, *, task=None, meta=None, with_evidence=False):
 
             rows = parquet_rows(file, model, meta)
         elif file.suffix in {".json", ".jsonl"}:
-            rows = _json_rows(file, task, model, with_evidence)
+            rows = _json_rows(file, task, model, with_evidence, on_lerobot)
         else:
             raise ValueError(f"unsupported file: {file}")
         has_metrics = file == info_file and (directory / "metrics.json").is_file()
