@@ -13,7 +13,7 @@
   <a href="README.md">English</a> · <a href="#快速开始">快速开始</a> · <a href="#检查-csv-和-jsonl">CSV / JSONL</a> · <a href="#检查一次-pr">PR 检查</a> · <a href="#用-pytest-和-github-actions-回放">pytest 与 CI</a> · <a href="docs/workflows.md">接入指南</a> · <a href="docs/formats.md">格式</a> · <a href="docs/evidence.md">案例</a>
 </p>
 
-**已有评测结果？** [直接检查自己的文件](#快速开始) · [带一个问题来，或参加 10 分钟试用](https://github.com/remote-controlled-man/roborundiff/issues/5)
+**已有评测结果？** [在本地检查自己的文件](#快速开始) · **手头没有文件？** [直接在浏览器里做三道评测题](docs/challenge/README.md)
 
 [![LeRobot PushT 的 500 对评测记录中，Diffusion Policy 相对 VQ-BeT 新增 124 次成功，丢掉 88 个原本能完成的场景，另 288 对结果不变。](docs/pusht.svg)](docs/workflows.md#replay-pusht)
 
@@ -55,7 +55,9 @@ Checked where present · aggregated.pc_success
 
 假如逐局记录是 8 局成功 4 局，文件却写了 99%，[LeRobot 审计](docs/audit.md#lerobot-success-rates)会显示 `WARN`，列出相差的 49 个百分点。仅这项警告不会阻断 CI。用 `--json` 查看字段和数值。
 
-**Robot Evaluation Clinic** · [提一个评测问题，或报名参加 10 分钟首次试用](https://github.com/remote-controlled-man/roborundiff/issues/5)。只说文件类型和疑问就够了。请把日志和隐私信息留在本地。
+**你会优先补哪个任务的数据？** [两份报告都写着 8 局成功 4 局](docs/challenge/README.md)，按任务拆开看，结论却相反。可以只用 Python 标准库复核。
+
+**Robot Evaluation Clinic** · 用自己最近的评测文件试一次，含安装最多 10 分钟。无需报名或改 CI。愿意的话，[用一句话说说你改变了什么判断，或者卡在哪里](https://github.com/remote-controlled-man/roborundiff/issues/5)。日志留在本地。
 
 ### 试跑内置示例
 
@@ -96,7 +98,7 @@ roborundiff audit current.jsonl --baseline previous.jsonl --group-by model --id 
 
 第二条命令只与基线比较，使用默认的 `success` 列。新增模型组没有可配对的旧结果，报告会单独列出。计划内的重复试验需要单独的重复编号。
 
-[字段映射与分组规则](docs/tables.md) · [12 个项目的实测结果](docs/validation-0.7.md)
+[十个项目的检查对照](docs/challenge/checks.md) · [字段映射与分组规则](docs/tables.md) · [12 个项目的实测结果](docs/validation-0.7.md)
 
 ## 检查一次 PR
 
