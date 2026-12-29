@@ -8,7 +8,7 @@ from pathlib import Path
 from .compare import _index
 from .replay import _cases
 from .schedule import expand
-from .table import table_rows
+from .table import table_ids, table_rows
 
 
 def _names(values, label):
@@ -22,9 +22,20 @@ def _names(values, label):
     return values
 
 
-def load_plan(path):
+def is_id_table(path):
+    return isinstance(path, (str, Path)) and Path(path).suffix in (".csv", ".jsonl")
+
+
+def load_plan(path, *, columns=None):
     if path is None:
         return {}
+    if is_id_table(path):
+        if not Path(path).is_file():
+            raise ValueError("expected a CSV or JSONL plan file")
+        if not columns:
+            raise ValueError("an identity table requires --id")
+        validate_input(columns)
+        return {"version": 1, "cases": table_ids(path, columns)}
     if isinstance(path, dict):
         plan = path.copy()
     else:
@@ -79,6 +90,10 @@ def load_plan(path):
     return plan
 
 
+def identity_columns(columns):
+    return list(dict.fromkeys(columns.get("group_by", []) + columns["id"]))
+
+
 def validate_input(columns):
     if not isinstance(columns, dict) or columns.keys() - {"id", "success", "group_by"}:
         raise ValueError("invalid input mapping")
@@ -95,10 +110,21 @@ def _string(value):
     return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
-def write_plan(run, out, *, task=None, model=None, meta=None, config=None, columns=None):
+def write_plan(
+    run, out, *, task=None, model=None, meta=None, config=None, columns=None, from_ids=None
+):
     if columns and any(x is not None for x in (task, model, meta, config)):
         raise ValueError("input columns cannot be combined with config or selectors")
-    if config is not None:
+    description = ""
+    if from_ids is not None:
+        if not columns or run is not None or config is not None:
+            raise ValueError("--from-ids requires --id and a separate identity list")
+        validate_input(columns)
+        rules = {"input": columns}
+        cases = table_ids(from_ids, columns)
+        names = identity_columns(columns)
+        description = f" from {from_ids} by row ({', '.join(names)})"
+    elif config is not None:
         if any(x is not None for x in (run, task, model, meta)):
             raise ValueError("--config cannot be combined with a run or selectors")
         rules = load_plan(config)
@@ -132,7 +158,7 @@ def write_plan(run, out, *, task=None, model=None, meta=None, config=None, colum
                 lines.append(f"{_string(name)} = {_string(values)}")
     with Path(out).open("x", encoding="utf-8", newline="\n") as stream:
         stream.write("\n".join(lines) + "\n")
-    return f"Planned {len(cases)} cases in {out}. Review IDs before committing."
+    return f"Planned {len(cases)} cases{description} in {out}. Review IDs before committing."
 
 
 def _validate_path(name):

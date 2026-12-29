@@ -8,6 +8,23 @@ For existing [CSV or JSONL columns](tables.md), use `--id` with `audit` or `plan
 
 [Define expected IDs from the test configuration](native-audit.md) before the evaluator writes any results. A matrix works directly with `--plan` or `assert_audit`. [Read the seven-project results](validation-0.6.md) for a case where a complete run looked like a regression.
 
+### Use an existing list of trials
+
+If your scheduler exports CSV or JSONL, each row can specify one expected combination. For example, given a list with columns `policy,start_pose_id`, the following command checks the corresponding columns in a scored result. It keeps the policy and pose from each row together.
+
+```sh
+roborundiff audit results.csv --plan starts.csv --id policy,start_pose_id
+```
+
+For repeat use, freeze the same rows and mapping into a new reviewable TOML file.
+
+```sh
+roborundiff plan --from-ids starts.csv --id policy,start_pose_id --out planned.toml
+roborundiff audit results.csv --plan planned.toml --baseline previous.csv
+```
+
+Only identities are read from these lists. Add `--success won` if the **result** records outcomes under `won`. Results still require valid decisions. Use the same identity column names on both sides, including any group columns. Keep the list separate from both result directories. A copied result cannot prove what was planned. Use a matrix only for an intended Cartesian product. For nested protocols, first export the intended rows. In Python pass `plan="starts.csv", columns={"id": ["policy", "start_pose_id"]}` to `assert_audit`. The audit Action accepts the same plan path and `id` mapping.
+
 ## Start with one trusted run
 
 Run your evaluator, review the expected scenario IDs and save them once. You can also write the TOML before evaluation. Keep one plan per suite. Always pass the plan explicitly.
@@ -34,7 +51,10 @@ RoboRunDiff audit · WARN · 4 episodes · 4 paired
 0 blocking · 1 warning · 1 inherited · 0 resolved · 0 new
 4 recorded · 4 unique · 0 duplicates
 Coverage vs plan · 4/4 identities · 0 missing · 0 unexpected
-- warn · inherited · conflict · `shake_bottle-randomized-013` · `claim` · `episodes.jsonl:3 (eval-0009 / event 28 / o16)`
+Plan · `robot.toml`
+Outcome comparison · 4 pairs vs `robot`
+Required fields · `claim, conditions.model`
+- warn · inherited · conflict · `shake_bottle-randomized-013` · `claim` · `episodes.jsonl:3 (eval-0009 / event 28 / o16)` · claim=success, evaluator=failure
 ```
 
 ## Require evidence
@@ -69,20 +89,37 @@ For NPZ trajectories, add a table like this to the plan for that suite.
 
 Paths start at the run directory or the input file's parent. Use relative paths with forward slashes. Symlink components, absolute paths and traversal are rejected for artifact rules. Pass a specific episode file if the directory contains unrelated JSON. For example, run `roborundiff audit runs/current/eval_info.json --plan roborundiff.toml`. The plan needs `version = 1` and at least one check. Unknown keys and empty lists are errors.
 
+## LeRobot success rates
+
+Run `roborundiff audit eval_info.json` on a multi-task export. For a single-task file, supply the actual task, such as `--task pusht`. Consider an eight-episode run with four successes and a stale overall percentage. The report includes these lines.
+
+```text
+Overall · 4/8 succeeded
+- warn · pc_success_mismatch · `overall.pc_success` · `eval_info.json` · reported 99% · computed 50% · 49 pp
+```
+
+Each warning names one field. In JSON, `reported` and `computed` are percentages, and `difference_pp` is the absolute gap in percentage points. A malformed or out-of-range value gives `invalid_pc_success`. Either warning alone exits 0. A count that disagrees with the episodes or an inconsistent [CI metrics file](formats.md#native-inputs) still exits 2.
+
+- The audit checks `aggregated.pc_success` on single-task exports. On multi-task exports it checks percentages in `per_task`, matching `per_group` entries and `overall`. It uses the [combined episode outcomes](https://github.com/huggingface/lerobot/blob/bba596a450a12705ae1641bd7e42354af137d54f/src/lerobot/scripts/lerobot_eval.py#L1255-L1278), so one win in one task and zero wins in three episodes of another task give 25%.
+- A rate requires complete `per_episode` outcomes for that scope. A missing task breakdown or a group with no matching trials or a different declared size leaves the affected rate unverified. Check `scope.unverified_rates` when present. The audit does not check confidence intervals, model cards or custom averaging schemes.
+- The comparison allows half a unit of the reported decimal precision, including ties. A third can be written as 33, 33.3 or 33.33. JSON numbers lose trailing zeros, so 499/500 is consistent with a rounded 100. Small differences inside that tolerance cannot be distinguished from rounding.
+
 ## Read the result
+
+JSON `scope` records the plan, baseline, identity columns, binary outcome, applicable rules and limits. `outcome_pairs` excludes smoke pairs. `lerobot_checks` lists checks performed where the fields are present in the candidate. A missing baseline ID that could belong to an anonymous row in the same task retains its blocking `missing_case` code with `identity_unverified: true`. The summary reports it as unverified and `coverage.missing` stays null.
 
 See [case coverage and duplicate locations](tables.md#what-the-audit-can-establish) for the JSON `coverage` counts. An invalid candidate with repeated IDs can still report other coverage findings.
 
 | Status | Exit | Interpretation |
 | --- | --- | --- |
 | `pass` | 0 | No current findings under the supplied rules. |
-| `warn` | 0 | Only inherited findings, changed conditions, first-observed conflicts, smoke limits or missing pairing evidence. |
+| `warn` | 0 | Advisories such as inherited findings, changed conditions, first-observed conflicts, LeRobot percentages, smoke limits or missing pairing evidence. |
 | `block` | 1 | Case list violation, lost coverage, newly missing required evidence, confirmed conflict, lost explicit claim or success → failure. |
 | `invalid` | 2 | Malformed plan, unreadable run, inconsistent totals, ambiguous IDs or corrupt archive directory. |
 
 `--markdown` shows up to 20 examples with blocking findings first. `--json` returns all `findings` with `code`, `severity`, `case_id` (or affected path or task), `field`, `source` and `inherited`. Counts are per finding. Two changed conditions on one case yield two warnings. `paired` counts unambiguous shared IDs and is null without a parent. `unpaired` counts current rows lacking a stable identity. With a baseline, `new` counts findings that are not inherited. It is null otherwise. `resolved_findings` identifies the subject, code and field behind each resolution. The summary shows up to ten resolutions. With stable identities on both sides, a restored planned ID counts as a resolution even when its outcome is failure. An inherited case-list violation still blocks. Anonymous results under a case list produce a blocking `unplanned_unpaired` with `unverified_ids`. It cannot establish which cases were skipped.
 
-An explicit success claim against evaluator failure is a conflict. If a paired failed parent had no explicit claim, the conflict is first-observed and advisory. With a baseline, losing an explicit claim blocks even if a termination reason is available. Use `check --integrity` for a different policy on explained losses. Conditions alone are advisory. They cannot establish causation or cancel other findings.
+An explicit success claim against evaluator failure is a conflict. `scope.unknown_claims` counts explicit `unknown` values among identified rows when IDs are unique. These values give no verdict. If a paired failed parent had no explicit claim, the conflict is first-observed and advisory. With a baseline, losing an explicit claim blocks even if a termination reason is available. Use `check --integrity` for a different policy on explained losses. Conditions alone are advisory. They cannot establish causation or cancel other findings.
 
 A LeRobot `seed: null` or a validated boolean `successes` list without `per_episode` gives a task-level warning. There is no pairing by position. For unpairable rows, a required field is checked by task. `affected` counts missing values. An increase blocks, while a stable count cannot reveal which individual row changed. A required case list still needs identifiable rows. Losing previously identifiable cases blocks. Smoke runs skip outcome regressions. Keep producer tests enabled, since no output audit can detect a crash that left stale files behind.
 
@@ -101,7 +138,7 @@ def test_robot_evidence():
 In a read-only job with Python 3.11+ after checkout, restore the parent run from a trusted source. Generate current output in a fresh directory. Keep the plan under review. The Action uses the same exit codes and writes a job summary.
 
 ```yaml
-- uses: remote-controlled-man/roborundiff@v0.7.0
+- uses: remote-controlled-man/roborundiff@v0.8.0
   with:
     mode: audit
     run: runs/current

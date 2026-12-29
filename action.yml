@@ -29,7 +29,7 @@ inputs:
     description: Audit only. Actual OpenPI client seed
     default: ''
   plan:
-    description: Audit or reconcile. Path to a reviewed TOML plan
+    description: Reviewed TOML plan. Audit also accepts CSV or JSONL trial lists with id
     default: ''
   baseline:
     description: Check or audit. Compare this baseline against run

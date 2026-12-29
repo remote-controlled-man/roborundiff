@@ -2,6 +2,7 @@
 
 import json
 import math
+from pathlib import Path
 
 # Object keys keep reader annotations distinct from any user-provided JSON key.
 SCOPE = object()
@@ -35,6 +36,109 @@ def _counts(summary, source, total, wins):
     for k, n in (("n_episodes", total), ("n_success", wins)):
         if k in summary and (type(summary[k]) is not int or summary[k] != n):
             raise ValueError(f"{source}: {k} disagrees with per_episode")
+
+
+class LeRobotChecks:
+    """Record only fields checked in validated LeRobot files during an audit."""
+
+    def __init__(self, run):
+        self.sharded = isinstance(run, (str, Path)) and Path(run).is_dir()
+        self.files = []
+        self.checked = set()
+        self.rates = {}
+        self.unverified = []
+
+    def __call__(self, path, info, metrics, task_name):
+        self.files.append(path.name)
+        prefix = (path.name,) if self.sharded else ()
+        for key in ("n_episodes", "n_success", "pc_success"):
+            if key in metrics:
+                self.checked.add("metrics.json." + key)
+        if "per_task" not in info:
+            episodes = info.get("per_episode", [])
+            self._summary(
+                _key("lerobot", *prefix, task_name),
+                path.name,
+                "aggregated",
+                info.get("aggregated", {}),
+                sum(ep["success"] for ep in episodes),
+                len(episodes),
+            )
+        else:
+            groups = {}
+            for index, task in enumerate(info["per_task"]):
+                episodes = task["metrics"].get("per_episode", [])
+                n = len(episodes)
+                k = sum(ep["success"] for ep in episodes)
+                groups.setdefault(task["task_group"], []).append((k, n))
+                self._summary(
+                    _key("lerobot", *prefix, task["task_group"], task["task_id"]),
+                    f"{path.name}:per_task[{index}]",
+                    "per_task[]",
+                    task,
+                    k,
+                    n,
+                )
+            summaries = info.get("per_group")
+            if isinstance(summaries, dict):
+                for group, summary in summaries.items():
+                    if isinstance(summary, dict):
+                        self._aggregate(
+                            _key("lerobot", *prefix, group),
+                            path.name,
+                            "per_group[]",
+                            summary,
+                            groups.get(group, []),
+                        )
+            self._aggregate(
+                path.name if self.sharded else "",
+                path.name,
+                "overall",
+                info.get("overall", {}),
+                [pair for items in groups.values() for pair in items],
+            )
+
+    def _aggregate(self, case, source, name, summary, pairs):
+        total = sum(n for _, n in pairs)
+        declared = summary.get("n_episodes", total)
+        if not all(n for _, n in pairs) or type(declared) is not int or declared != total:
+            total = 0
+        self._summary(case, source, name, summary, sum(k for k, _ in pairs), total)
+
+    def _summary(self, case, source, name, summary, wins, total):
+        for key in ("n_episodes", "n_success"):
+            if key in summary and name != "per_group[]":
+                self.checked.add(name + "." + key)
+        if "pc_success" not in summary:
+            return
+        field = name + ".pc_success"
+        if not total:
+            self.unverified.append(f"{source} {field} {case}".strip())
+            return
+        self.checked.add(field)
+        pc = summary["pc_success"]
+        expected = 100 * wins / total
+        if type(pc) not in (int, float) or not 0 <= pc <= 100:
+            self.rates[case, field] = {
+                "source": source,
+                "code": "invalid_pc_success",
+                "computed": expected,
+            }
+            return
+        # JSON numeric values lose trailing zeroes. Accept either rounding direction at ties.
+        places = next((i for i in range(10) if round(pc, i) == pc), 10)
+        gap = abs(pc - expected)
+        self.rates[case, field] = (
+            None
+            if gap <= 0.5 * 10**-places + 1e-12
+            else {
+                "source": source,
+                "code": "pc_success_mismatch",
+                "reported": pc,
+                "computed": expected,
+                "difference_pp": gap,
+            }
+        )
 
 
 def lerobot(data, name, task, descriptions, *, audit=False):
@@ -131,7 +235,7 @@ def _episodes(metrics, prefix, scope, summary, *, audit=False):
     _counts(summary, prefix, len(episodes), sum(outcomes))
 
 
-def lerobot_directory(info, path, task, *, audit=False):
+def lerobot_directory(info, path, task, *, audit=False, on_lerobot=None):
     metrics_path = path.with_name("metrics.json")
     desc_path = path.with_name("task_descriptions.json")
     metrics = (
@@ -191,3 +295,5 @@ def lerobot_directory(info, path, task, *, audit=False):
             or not math.isclose(pc, 100 * wins / total, abs_tol=0.005)
         ):
             raise ValueError("metrics.json: pc_success disagrees with per_episode")
+    if on_lerobot:
+        on_lerobot(path, info, metrics, task)

@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "roborundiff"
-version = "0.7.0"
+version = "0.8.0"
 description = "Offline regression tests for robot agents. Check CSV and JSONL episode coverage, repeated trials and regressions in pytest and GitHub Actions."
 readme = "docs/package.md"
 requires-python = ">=3.11"

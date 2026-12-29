@@ -39,6 +39,7 @@ jobs:
         run: |
           printf 'arm,trial,won\nA,0,1\n' > parent.csv
           printf 'arm,trial,won\nA,0,1\nB,0,0\n' > current.csv
+          printf 'arm,trial\nA,0\nB,0\n' > starts.csv
       - uses: ./
         with:
           mode: audit
@@ -47,6 +48,20 @@ jobs:
           id: trial
           success: won
           group-by: arm
+          plan: starts.csv
+      - name: Prepare a LeRobot report with a stale percentage
+        run: |
+          printf '%s\n' '{"per_episode":[{"episode_ix":0,"seed":1,"success":true}],"aggregated":{"pc_success":0}}' > eval_info.json
+      - uses: ./
+        id: rate
+        with:
+          mode: audit
+          run: eval_info.json
+          task: push
+      - name: Verify a percentage warning keeps the job green
+        env:
+          EXIT_CODE: ${{ steps.rate.outputs.exit-code }}
+        run: test "$EXIT_CODE" = "0"
   package:
     runs-on: ubuntu-latest
     strategy:
