@@ -13,7 +13,7 @@ Find missing trials, repeated episodes and policy regressions in robot evaluatio
   <a href="#quick-start">Quick start</a> · <a href="#audit-csv-and-jsonl">CSV / JSONL</a> · <a href="#audit-a-pull-request">PR audit</a> · <a href="#replay-in-pytest-and-github-actions">pytest &amp; CI</a> · <a href="docs/workflows.md">Guides</a> · <a href="docs/formats.md">Formats</a> · <a href="docs/evidence.md">Cases</a> · <a href="README.zh-CN.md">中文</a>
 </p>
 
-**Already have an evaluation?** [Start with your file](#quick-start) · [Ask about a run or join a 10-minute review](https://github.com/remote-controlled-man/roborundiff/issues/5)
+**Have a saved run?** [Check your file locally](#quick-start) · **No file handy?** [Solve three short evaluation puzzles in your browser](docs/challenge/README.md)
 
 [![500 LeRobot PushT episodes. Diffusion Policy gained 124 cases and lost 88 compared with VQ-BeT. The other 288 outcomes were unchanged.](docs/pusht.svg)](docs/workflows.md#replay-pusht)
 
@@ -55,7 +55,9 @@ Checked where present · aggregated.pc_success
 
 If 4 of 8 episodes succeeded but the file reports 99%, the [LeRobot audit](docs/audit.md#lerobot-success-rates) shows a `WARN` with a 49 percentage point gap. This warning alone leaves CI green. Use `--json` for the field names and both values.
 
-**Robot Evaluation Clinic** · [Ask about a result or volunteer for a ten-minute first try](https://github.com/remote-controlled-man/roborundiff/issues/5). A file type and a question are enough. Keep logs and private data local.
+**Would you make the same decision?** [Two exports both say 4/8](docs/challenge/README.md). See which task you would retrain first. You can check the arithmetic with standard Python.
+
+**Robot Evaluation Clinic** · Try a recent file for up to ten minutes, including setup. No sign-up or CI change. [Tell us what changed your mind or where you got stuck](https://github.com/remote-controlled-man/roborundiff/issues/5). One sentence is enough. Keep your logs private.
 
 ### Try the demo
 
@@ -96,7 +98,7 @@ The first command reads `starts.csv` from the scheduler. Each row supplies one `
 
 The second command compares against a baseline using the default `success` column. The report lists new models separately because they have no prior outcomes to compare. Include a replicate ID for intentional repeats.
 
-[Column mapping and group rules](docs/tables.md) · [Results across 12 projects](docs/validation-0.7.md)
+[When project checks catch more](docs/challenge/checks.md) · [Column mapping and group rules](docs/tables.md) · [Results across 12 projects](docs/validation-0.7.md)
 
 ## Audit a pull request
 

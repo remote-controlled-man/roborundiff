@@ -1,0 +1,29 @@
+{
+  "overall": {"n_episodes": 8, "n_success": 4, "pc_success": 50},
+  "per_task": [
+    {
+      "task_group": "push", "task_id": 0,
+      "n_episodes": 4, "n_success": 1, "pc_success": 25,
+      "metrics": {
+        "per_episode": [
+          {"episode_ix": 0, "seed": 10, "success": true},
+          {"episode_ix": 1, "seed": 11, "success": false},
+          {"episode_ix": 2, "seed": 12, "success": false},
+          {"episode_ix": 3, "seed": 13, "success": false}
+        ]
+      }
+    },
+    {
+      "task_group": "push", "task_id": 1,
+      "n_episodes": 4, "n_success": 3, "pc_success": 75,
+      "metrics": {
+        "per_episode": [
+          {"episode_ix": 0, "seed": 10, "success": true},
+          {"episode_ix": 1, "seed": 11, "success": true},
+          {"episode_ix": 2, "seed": 12, "success": false},
+          {"episode_ix": 3, "seed": 13, "success": true}
+        ]
+      }
+    }
+  ]
+}
