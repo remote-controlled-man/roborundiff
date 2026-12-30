@@ -34,7 +34,9 @@ def _parser():
     inputs = argparse.ArgumentParser(add_help=False)
     inputs.add_argument("baseline", type=Path)
     inputs.add_argument(
-        "--meta", type=Path, help="Local RoboTwin meta directory for empty assessment receipts"
+        "--meta",
+        type=Path,
+        help="Local RoboTwin meta directory for empty assessment receipts",
     )
     inputs.add_argument(
         "--baseline-model", help="RoboTwin baseline model in a shared evaluation split"
@@ -64,9 +66,30 @@ def _parser():
     plan = commands.add_parser("plan", help="Save expected case IDs without freezing outcomes")
     plan.add_argument("--out", type=Path, default=Path("roborundiff.toml"))
     scan = commands.add_parser("audit", help="Flag new evidence gaps and report existing issues")
+    scan.add_argument(
+        "--baseline-meta",
+        type=Path,
+        help="Separate RoboTwin metadata for the baseline (defaults to --meta)",
+    )
     scan.add_argument("--baseline", type=Path, help="Trusted parent output for this same suite")
     scan.add_argument(
         "--plan", type=Path, help="Reviewed TOML plan or independent CSV/JSONL rows with --id"
+    )
+    scan.add_argument(
+        "--protocol", help="Require matching conditions for paired trials (comma-separated fields)"
+    )
+    scan.add_argument("--scenario", help="Scenario columns within each group, comma separated")
+    scan.add_argument(
+        "--scenario-plan",
+        type=Path,
+        help="CSV/JSONL planned scenario occurrences, one row per trial",
+    )
+    scan.add_argument("--repeats", type=int, help="Require this many trials per observed scenario")
+    scan.add_argument(
+        "--min-pair-coverage",
+        type=int,
+        metavar="PERCENT",
+        help="Require 1–100 percent of baseline trials compared with matching scenario labels",
     )
     scan.add_argument("--format", choices=FORMATS)
     scan.add_argument("--seed", type=int, help="Actual OpenPI client seed")
@@ -94,7 +117,11 @@ def _parser():
         )
         cmd.add_argument("--task", help="Task for anonymous LeRobot files")
         cmd.add_argument("--model", help="RoboTwin model")
-        cmd.add_argument("--meta", type=Path, help="Local RoboTwin metadata")
+        cmd.add_argument(
+            "--meta",
+            type=Path,
+            help="Local RoboTwin metadata. Audit checks final assess receipts and can recover empty responses.",
+        )
     save = commands.add_parser("record", help="Save expected evidence for offline replay")
     save.add_argument("run", type=Path)
     save.add_argument("--out", type=Path, help="New snapshot file (default RUN.rrd.json)")
@@ -173,6 +200,16 @@ def main(argv=None):
             result = audit(
                 args.run,
                 columns=columns or None,
+                repeats=args.repeats,
+                min_pair_coverage=args.min_pair_coverage,
+                baseline_meta=args.baseline_meta,
+                protocol=[f.strip() for f in args.protocol.split(",")]
+                if args.protocol is not None
+                else None,
+                scenario_plan=args.scenario_plan,
+                scenario=[x.strip() for x in args.scenario.split(",")]
+                if args.scenario is not None
+                else None,
                 plan=args.plan,
                 format=args.format,
                 seed=args.seed,

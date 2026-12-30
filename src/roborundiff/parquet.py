@@ -88,8 +88,14 @@ def _recover(row, data, ref):
             or receipts[0]["agent_claim"] != outcome
         ):
             raise ValueError("missing, ambiguous or contradictory receipt")
-    row.update(receipt="recovered", claim=outcome)
-    row["location"] += f" / {obs} / recovered from {ref}"
+    if row["receipt"] == "inline":
+        if trace.get("ok") is not True or row["claim"] != outcome:
+            raise ValueError("unconfirmed inline receipt")
+        row["receipt"] = "confirmed"
+        row["location"] += f" / confirmed by {ref}"
+    else:
+        row.update(receipt="recovered", claim=outcome)
+        row["location"] += f" / {obs} / recovered from {ref}"
 
 
 def _restore(rows, path):
@@ -97,7 +103,9 @@ def _restore(rows, path):
         return
     pending = {}
     for row in rows:
-        if row.get("receipt") != "missing" or row["last_event"].get("output"):
+        if row.get("receipt") != "inline" and (
+            row.get("receipt") != "missing" or row["last_event"].get("output")
+        ):
             continue
         eid = row["episode_id"]
         if (
@@ -128,7 +136,7 @@ def _restore(rows, path):
                 raise ValueError(f"{ref}: {exc}") from exc
 
 
-def parquet_rows(path, model, meta=None):
+def parquet_rows(path, model, meta=None, *, verify_inline=False):
     try:
         import duckdb
     except ImportError as e:
@@ -163,6 +171,8 @@ def parquet_rows(path, model, meta=None):
                         raise ValueError(f"{path.name}[{i}]: {exc}") from exc
                     if (row["last_event"] or {}).get("tool") == "assess" and claim is None:
                         row["receipt"] = "missing"
+                    elif verify_inline and (row["last_event"] or {}).get("tool") == "assess":
+                        row["receipt"] = "inline"
                     row.update(claim=claim, location=location, success=bool(row["score"]))
                     selected.append(row)
             if meta is not None:

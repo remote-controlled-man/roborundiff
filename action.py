@@ -36,7 +36,23 @@ def arguments():
     supported = {
         "replay": {"snapshot", "meta"},
         "check": {"meta", "expect", "task", "model", "baseline-model", "candidate-model"},
-        "audit": {"meta", "task", "model", "plan", "format", "seed", "id", "success", "group-by"},
+        "audit": {
+            "meta",
+            "task",
+            "model",
+            "plan",
+            "format",
+            "seed",
+            "id",
+            "success",
+            "group-by",
+            "protocol",
+            "baseline-meta",
+            "scenario",
+            "scenario-plan",
+            "repeats",
+            "min-pair-coverage",
+        },
         "reconcile": {"plan"},
     }
     for key in sorted(set.union(*supported.values())):

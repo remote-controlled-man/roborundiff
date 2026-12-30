@@ -28,6 +28,7 @@ In Python, reuse the parameters from your test directly. This example assumes a 
 ```python
 from roborundiff import assert_audit
 
+
 def check_push(path, n_episodes, start_seed):
     schedule = {
         "kind": "lerobot",
@@ -97,6 +98,7 @@ Different controller case sets block and skip the numerical comparison. Supply `
 ```python
 from roborundiff import assert_audit, assert_reconcile
 
+
 def check_outputs(sessions, experiment):
     assert_audit(sessions, format="robotuse")
     assert_reconcile(experiment)
@@ -105,8 +107,8 @@ def check_outputs(sessions, experiment):
 The [Action](workflows.md#github-actions) uses the runner's Python. Install optional dependencies in that interpreter first. Use `mode: audit` with `format` and, for OpenPI, `seed`. The paired check uses its own mode.
 
 ```yaml
-- run: python -m pip install 'roborundiff[npz]==0.8.0'
-- uses: remote-controlled-man/roborundiff@v0.8.0
+- run: python -m pip install 'roborundiff[npz]==0.9.0'
+- uses: remote-controlled-man/roborundiff@v0.9.0
   with:
     mode: reconcile
     run: experiments/test

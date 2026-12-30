@@ -179,7 +179,7 @@ def read_run(path, model=None, *, task=None, meta=None, with_evidence=False, on_
         if file.suffix == ".parquet":
             from .parquet import parquet_rows
 
-            rows = parquet_rows(file, model, meta)
+            rows = parquet_rows(file, model, meta, verify_inline=with_evidence)
         elif file.suffix in {".json", ".jsonl"}:
             rows = _json_rows(file, task, model, with_evidence, on_lerobot)
         else:

@@ -2,7 +2,7 @@
 
 Check one robot evaluation or compare two runs offline. Find episodes that went from success to failure, even if the aggregate score improved. When a log includes an agent claim, check it against the evaluator's verdict.
 
-**New in 0.8.0** · [Check a scheduler’s CSV or JSONL plan](https://github.com/remote-controlled-man/roborundiff/blob/v0.8.0/docs/audit.md#use-an-existing-list-of-trials) with no scores. See which outcomes were compared and which evidence is missing. [LeRobot audits](https://github.com/remote-controlled-man/roborundiff/blob/v0.8.0/docs/audit.md#lerobot-success-rates) now warn when a reported success percentage disagrees with the episodes.
+**New in 0.9.0** · [Check which trials share a recorded starting label](https://github.com/remote-controlled-man/roborundiff/blob/v0.9.0/docs/scenarios.md), require enough comparable pairs and [pin the evaluation protocol](https://github.com/remote-controlled-man/roborundiff/blob/v0.9.0/docs/audit.md#compare-runs-under-the-same-protocol). A paired audit blocks when a baseline start label disappears, even if the coverage minimum is met. Matching labels cannot prove the physical starts were identical.
 
 ```sh
 python -m pip install roborundiff
@@ -21,16 +21,16 @@ roborundiff audit episodes.csv --plan starts.csv --id task,init --success won
 roborundiff audit episodes.csv --plan starts.csv --id task,init --success won --baseline previous.csv
 ```
 
-An independent schedule catches a trial missing from both runs. Use a comparable baseline. For single-task LeRobot files, supply the actual task with `--task`. [Read the 12-project replay](https://github.com/remote-controlled-man/roborundiff/blob/v0.8.0/docs/validation-0.7.md).
+An independent schedule catches a trial missing from both runs. Use a comparable baseline. For single-task LeRobot files, supply the actual task with `--task`. [Read the 12-project replay](https://github.com/remote-controlled-man/roborundiff/blob/v0.9.0/docs/validation-0.7.md).
 
-[Plan coverage before you run](https://github.com/remote-controlled-man/roborundiff/blob/v0.8.0/docs/native-audit.md) and see which cases a PR restored. Audit RobotUse sessions, OpenPI LIBERO logs, robomimic rollout statistics and ManiSkill recordings directly.
+[Plan coverage before you run](https://github.com/remote-controlled-man/roborundiff/blob/v0.9.0/docs/native-audit.md) and see which cases a PR restored. Audit RobotUse sessions, OpenPI LIBERO logs, robomimic rollout statistics and ManiSkill recordings directly.
 
 ```sh
 roborundiff audit runs/current --baseline runs/base --format robotuse
 roborundiff audit client.log --format openpi --seed 7
 ```
 
-Supply the actual OpenPI seed. Use `--plan roborundiff.toml` to detect missing cases even when the reference also skipped them. For the paired OpenPI reproduction layout, install `roborundiff[npz]` and use `roborundiff reconcile experiments/test` to check CSV reports against labelled transition archives. [Read the seven-project validation](https://github.com/remote-controlled-man/roborundiff/blob/v0.8.0/docs/validation-0.6.md).
+Supply the actual OpenPI seed. Use `--plan roborundiff.toml` to detect missing cases even when the reference also skipped them. For the paired OpenPI reproduction layout, install `roborundiff[npz]` and use `roborundiff reconcile experiments/test` to check CSV reports against labelled transition archives. [Read the seven-project validation](https://github.com/remote-controlled-man/roborundiff/blob/v0.9.0/docs/validation-0.6.md).
 
 **Offline replay** · Turn reviewed episodes into offline pytest tests. Install `python -m pip install 'roborundiff[pytest]'`. Put a small reviewed run in `tests/robot`, then run these commands.
 
@@ -39,7 +39,7 @@ roborundiff record tests/robot
 python -m pytest -q tests/robot.rrd.json
 ```
 
-Commit the reviewed snapshot beside the sample. For every code change, [test a fresh export with `assert_replay`](https://github.com/remote-controlled-man/roborundiff/blob/v0.8.0/docs/workflows.md#offline-replay) or regenerate the current output before [the GitHub Action](https://github.com/remote-controlled-man/roborundiff/blob/v0.8.0/docs/workflows.md#github-actions). Use `roborundiff replay tests/robot` without pytest. Replay checks saved evidence offline. Evaluating a new policy requires a fresh run.
+Commit the reviewed snapshot beside the sample. For every code change, [test a fresh export with `assert_replay`](https://github.com/remote-controlled-man/roborundiff/blob/v0.9.0/docs/workflows.md#offline-replay) or regenerate the current output before [the GitHub Action](https://github.com/remote-controlled-man/roborundiff/blob/v0.9.0/docs/workflows.md#github-actions). Use `roborundiff replay tests/robot` without pytest. Replay checks saved evidence offline. Evaluating a new policy requires a fresh run.
 
 After installation, run the bundled example without a model, GPU or simulator.
 

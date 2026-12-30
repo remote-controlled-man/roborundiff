@@ -36,6 +36,16 @@ class ActionTest(unittest.TestCase):
         self.assertNotIn("::error::", result.stdout + result.stderr)
         return summary.read_text()
 
+    def test_protocol_is_an_audit_gate(self):
+        base = self.root / "before.jsonl"
+        base.write_text('{"id":1,"success":true,"suite":"before"}\n')
+        self.run_file.write_text('{"id":1,"success":false,"suite":"after"}\n')
+        report = self.invoke(1, mode="audit", baseline=base.name, id="id", protocol="suite")
+        self.assertIn("protocol_changed", report)
+        self.assertNotIn("regression ·", report)
+        self.assertIn("before.jsonl:1", report)
+        self.invoke(2, mode="replay", protocol="suite")
+
     def test_replay_and_check_job_summaries(self):
         subprocess.run([sys.executable, "-m", "roborundiff", "record", self.run_file], check=True)
         self.assertIn("0 changes", self.invoke(0, mode="replay"))
@@ -83,3 +93,36 @@ class ActionTest(unittest.TestCase):
         }
         self.assertIn("New group", self.invoke(0, **inputs))
         self.assertIn("Invalid", self.invoke(2, mode="check", id="seed"))
+
+    def test_scenario_options_on_job_summary(self):
+        self.run_file.write_text('{"trial":0,"pose":"a","success":true}\n')
+        options = {"mode": "audit", "id": "trial", "scenario": "pose"}
+        self.assertIn("scenario_count", self.invoke(1, repeats="2", **options))
+        (self.root / "poses.csv").write_text("pose\na\nb\n")
+        self.assertIn("1/2 labels", self.invoke(1, scenario_plan="poses.csv", **options))
+
+    def test_lost_start_label_blocks_without_a_minimum(self):
+        import json
+
+        base = self.root / "before.json"
+        self.run_file = self.root / "after.json"
+        row = {"episode_ix": 0, "seed": 0, "success": True, "metrics": {"init_state_id": 0}}
+        base.write_text(json.dumps({"per_episode": [row]}))
+        row.update(success=False, metrics={})
+        self.run_file.write_text(json.dumps({"per_episode": [row]}))
+        report = self.invoke(1, mode="audit", baseline=base.name, task="push")
+        self.assertIn("scenario_label_lost", report)
+        self.assertIn("outcome skipped", report)
+        self.assertNotIn("regression ·", report)
+
+    def test_minimum_pair_coverage_in_audit_only(self):
+        parent = self.root / "before.jsonl"
+        parent.write_text('{"slot":1,"pose":"a","success":true}\n')
+        self.run_file.write_text('{"slot":1,"pose":"b","success":false}\n')
+        options = {"mode": "audit", "id": "slot", "scenario": "pose", "baseline": parent.name}
+        report = self.invoke(1, min_pair_coverage="95", **options)
+        self.assertIn("low_pair_coverage", report)
+        self.assertIn("- Changed start labels · 1/1", report)
+        self.assertIn("- Unverified start labels · 0/1", report)
+        self.assertIn("scenario_changed", self.invoke(0, **options))
+        self.assertIn("Invalid", self.invoke(2, mode="check", min_pair_coverage="95"))

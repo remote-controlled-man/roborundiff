@@ -24,7 +24,7 @@ Find missing trials, repeated episodes and policy regressions in robot evaluatio
 Install in a Python 3.11+ virtual environment. The audit reads saved results locally. No model, simulator or file upload required.
 
 ```bash
-python -m pip install roborundiff==0.8.0
+python -m pip install roborundiff==0.9.0
 ```
 
 ### Use your own file
@@ -112,6 +112,19 @@ An independent plan catches a trial missing from both runs. Include a replicate 
 
 [When project checks catch more](docs/challenge/checks.md) · [Column mapping and group rules](docs/tables.md) · [Results across 12 projects](docs/validation-0.7.md)
 
+### Did the same trials start from the same poses?
+
+When workers finish out of order, a rollout number can point to a different pose. If each task and start occur once, pair by those stable fields. For a strict reproduction, require a matching label and a compared outcome for every baseline trial.
+
+```sh
+roborundiff audit current.jsonl --baseline previous.jsonl \
+  --id task_idx,init_idx --scenario task_idx,init_idx --min-pair-coverage 100
+```
+
+**What if the label disappears?** In a paired LeRobot audit, losing a previously recorded `metrics.init_state_id` blocks CI even if 37 of 38 pairs still meet a 95% minimum. The audit skips that outcome. If neither side supplies labels, matching episode IDs and seeds leave the starts unverified.
+
+[See the 8-episode reports](docs/scenarios.md#why-eight-pairs-can-give-0-coverage) · [Check a fixed protocol](docs/audit.md#compare-runs-under-the-same-protocol) · [Try a slot swap](docs/scenarios.md#when-slots-move)
+
 ## Audit a pull request
 
 **Would you block a change that took success from 100% to 25%?** In a [Meta-World regression test](docs/validation-0.6.md), the old evaluator counted only the fastest environment's three wins. The fix counted all twelve episodes. A comparison against the old run alone flagged nine unexpected cases.
@@ -185,7 +198,7 @@ In your project, review and commit the sample and `tests/robot.rrd.json` once. A
 - uses: actions/setup-python@v7
   with:
     python-version: '3.12'
-- uses: remote-controlled-man/roborundiff@v0.8.0
+- uses: remote-controlled-man/roborundiff@v0.9.0
 ```
 
 Replay rereads saved data offline. To test **your code change**, [export to a temporary file and call `assert_replay`](docs/workflows.md#offline-replay), or generate the current run before the Action. To assess a new policy, evaluate it first and [compare runs](#check-your-own-runs).

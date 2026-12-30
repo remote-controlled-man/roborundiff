@@ -86,12 +86,15 @@ from roborundiff import assert_audit
 
 assert_audit("current.csv", baseline="previous.csv", plan="audit.toml")
 # Or pass the input table directly.
-assert_audit("current.csv", baseline="previous.csv",
-             columns={"id": ["task", "init"], "success": "won", "group_by": ["model"]})
+assert_audit(
+    "current.csv",
+    baseline="previous.csv",
+    columns={"id": ["task", "init"], "success": "won", "group_by": ["model"]},
+)
 ```
 
 ```yaml
-- uses: remote-controlled-man/roborundiff@v0.8.0
+- uses: remote-controlled-man/roborundiff@v0.9.0
   with:
     mode: audit
     run: current.csv

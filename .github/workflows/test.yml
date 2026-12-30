@@ -78,6 +78,23 @@ jobs:
       - run: python -m pip install '.[parquet,pytest,npz,maniskill]'
       - run: python -m pytest -q
       - run: roborundiff demo && roborundiff report
+      - name: Losing one start label must block even at 37 of 38 pairs
+        run: |
+          python - <<'PYTHON'
+          import json
+          from pathlib import Path
+          rows = [dict(episode_ix=i, seed=i, success=True, metrics=dict(init_state_id=i)) for i in range(38)]
+          Path("prior.json").write_text(json.dumps(dict(per_episode=rows)))
+          rows[0].update(metrics={}, success=False)
+          Path("current.json").write_text(json.dumps(dict(per_episode=rows)))
+          PYTHON
+          status=0
+          roborundiff audit current.json --baseline prior.json --task push --min-pair-coverage 95 --markdown > summary.md || status=$?
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          test "$status" -eq 1
+          grep -Fq 'scenario_label_lost' summary.md
+          grep -Fq '37/38 matching labels' summary.md
+          ! grep -Fq 'low_pair_coverage' summary.md
       - name: Exercise the PR summary on an equal-score regression
         shell: bash
         run: |

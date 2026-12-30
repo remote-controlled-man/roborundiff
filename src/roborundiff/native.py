@@ -209,7 +209,9 @@ def _episodes(metrics, prefix, scope, summary, *, audit=False):
     for i, item in enumerate(episodes):
         source = f"{prefix}per_episode[{i}]"
         ep = _object(item, source)
-        ix = _integer(ep.get("episode_ix"), source + " episode_ix")
+        ix = _integer(ep.get("episode_ix", ep.get("episode_index")), source + " episode_ix")
+        if "episode_index" in ep and _integer(ep["episode_index"], source + " episode_index") != ix:
+            raise ValueError(f"{source}: episode_ix and episode_index disagree")
         if ix in seen or ix >= len(episodes):
             raise ValueError(f"{source}: duplicate or missing episode_ix")
         seen.add(ix)

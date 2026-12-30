@@ -65,6 +65,63 @@ class ReceiptTest(unittest.TestCase):
             "policy_finished": {"ended_on_assess": True},
         }
 
+    def test_audit_cross_checks_inline_receipts_and_separates_baseline(self):
+        import duckdb
+
+        from roborundiff.audit import audit
+
+        self.load(self.record)
+        prior = self.root / "prior"
+        self.meta.rename(prior)
+        self.meta.mkdir()
+        live = self.root / "candidate.parquet"
+        self.trace.update(output="Output:\n" + json.dumps(self.receipt), ok=True)
+        with duckdb.connect() as db:
+            db.execute("copy (select unnest(?)) to ? (format parquet)", [self.row, str(live)])
+        opts = {"model": "agent", "meta": self.meta, "baseline": self.path, "baseline_meta": prior}
+        r = audit(live, **opts)
+        receipts = r["scope"]["receipts"]
+        self.assertIn("incomplete_receipts", [f["code"] for f in r["findings"]])
+        self.assertEqual(receipts["candidate"]["inline"], 1)
+        self.assertEqual(receipts["baseline"]["recovered"], 1)
+        self.assertIn("prior", receipts["baseline"]["meta"])
+        self.assertNotIn(str(self.root), json.dumps(receipts))
+
+        def save():
+            with gzip.open(self.meta / "candidate.jsonl.gz", "wt") as h:
+                print(json.dumps(self.record), file=h)
+
+        save()
+        r = audit(live, **opts)
+        self.assertEqual(r["scope"]["receipts"]["candidate"]["confirmed"], 1)
+        report = subprocess.check_output(
+            [
+                sys.executable,
+                "-m",
+                "roborundiff",
+                "audit",
+                live,
+                "--model",
+                "agent",
+                "--meta",
+                self.meta,
+                "--baseline",
+                self.path,
+                "--baseline-meta",
+                prior,
+                "--markdown",
+            ],
+            text=True,
+        )
+        self.assertIn("1 confirmed", report)
+        self.assertIn("eval-0009.jsonl.gz:1", report)
+        self.receipt["agent_claim"] = "failure"
+        save()
+        with self.assertRaisesRegex(ValueError, "contradictory"):
+            audit(live, **opts)
+        with self.assertRaisesRegex(ValueError, "baseline-meta"):
+            audit(live, model="agent", baseline_meta=prior)
+
     def load(self, *records):
         with gzip.open(self.meta / "eval-0009.jsonl.gz", "wt") as stream:
             for record in records:

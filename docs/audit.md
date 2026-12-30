@@ -4,7 +4,7 @@ Use `audit` when the output may change and you need to know **which evidence dis
 
 ## Choose what blocks a pull request
 
-**Would you accept a complete run if a different trial failed?** If yes, start with the plan alone. If every previous win must hold, add a baseline from the same evaluation protocol. Both examples work with 0.8.0.
+**Would you accept a complete run if a different trial failed?** If yes, start with the plan alone. If every previous win must hold, add a baseline from the same evaluation protocol.
 
 Try this in an empty directory. The schedule lists two starts. Each policy succeeds once.
 
@@ -33,6 +33,40 @@ Expect `BLOCK` (exit 1) with `regression` for drawer at start 0. Success on the 
 **No independent schedule yet?** A reviewed, complete CSV or JSONL result can supply IDs via `--plan previous.csv`. Its scores are ignored in that role. Both this shortcut and a baseline alone miss shared omissions. With just one result and no reference, `audit` can flag duplicate IDs but coverage stays unknown.
 
 For [CSV and JSONL](tables.md), include a stable replicate ID for intentional repeats. Use `--group-by` only when adding new experiment groups is allowed. [Use the same choice in pytest or GitHub Actions](#pytest-and-github-actions).
+
+[Check scenario coverage separately from trial IDs](scenarios.md) or [set a minimum for verified outcome pairs](scenarios.md#require-enough-comparable-pairs).
+
+## Compare runs under the same protocol
+
+Use `--protocol` when you expect a reproduction. For example, seed 98 might refer to the same environment in two experiments trained for 20,000 and 150,000 steps. The success change is useful when comparing budgets. For a reproduction, require equal training steps.
+
+```sh
+printf '# {"config":{"flow":{"train":{"steps":20000}}}}\nseed,success\n98,1\n' > early.csv
+printf '# {"config":{"flow":{"train":{"steps":150000}}}}\nseed,success\n98,0\n' > late.csv
+roborundiff audit late.csv --baseline early.csv --id seed --protocol @config.flow.train.steps
+```
+
+This reports `protocol_changed`, skips that pair and exits 1. Omit `--protocol` for an intentional budget comparison. You will see the observed success-to-failure change. A baseline with zero comparable outcomes always carries a limitation. If the run would otherwise pass, zero pairs trigger a warning (exit 0), or a block (exit 1) with `--protocol`.
+
+- Use CSV columns such as `--protocol mode,perturb_kind,perturb_strength`, dotted JSONL paths such as `--protocol protocol.suite,protocol.num_steps_wait`, or fields already available in native episode conditions. With CSV, `@` reads a single leading `# {…}` JSON comment per file. CSV cells compare as strings, including their formatting. JSON scalars compare by type and value.
+- A missing, empty, ambiguous or nonscalar required field is invalid input (exit 2). Use a baseline and list only the fields that must stay fixed. The checker cannot infer intent, numeric tolerance, model provenance or the right key for a repeated start.
+- `scope.protocol_fields` lists the selected fields. `scope.protocol_skipped` counts excluded pairs once, even if several fields change. `scope.outcome_pairs` counts actual comparisons. Findings include both row references. A header field applies to all rows in that file. A separate [minimum pair coverage](scenarios.md#require-enough-comparable-pairs) requires evidence of matching scenario labels.
+- With `assert_audit`, use `protocol=["mode", "perturb_kind"]` alongside `baseline` and `columns={"id": ["seed"]}`. The GitHub Action accepts `protocol` in audit mode.
+
+## Verify final assess receipts
+
+For local RoboTwin Parquet exports, install the parquet extra. Use the matching metadata from the same evaluation revision. The following command also checks receipts already present in the final direct `assess` output.
+
+```sh
+roborundiff audit candidate/data --model agent --meta candidate/meta \
+  --baseline prior/data --baseline-meta prior/meta --json
+```
+
+`--baseline-meta` defaults to `--meta` for a shared archive. Use separate directories for separate exports. Python accepts `meta` and `baseline_meta`. The GitHub Action uses `meta` and `baseline-meta` and requires DuckDB in its Python environment.
+
+Each matching `<shard>.jsonl.gz` is joined by episode ID. Checks include attempt, task, seed, initial state, evaluator result, terminal request, observation ID and both acknowledgment records. Contradictory or ambiguous matches invalidate the input (exit 2). Missing matches keep an existing inline verdict or leave an empty response unverified. When metadata was requested, incomplete confirmation adds a warning. An existing conflict can still block the run.
+
+Inspect `scope.receipts` for per-side counts, file names, row references and status. A confirmed or recovered receipt can carry an explicit unknown verdict. Calls outside a final direct `assess` are outside this check. Agreement across files cannot verify physical success or prove who produced the records. The audit never downloads missing files.
 
 ## Start with the evaluation schedule
 
@@ -136,7 +170,7 @@ Each warning names one field. In JSON, `reported` and `computed` are percentages
 
 ## Read the result
 
-JSON `scope` records the plan, baseline, identity columns, binary outcome, applicable rules and limits. `outcome_pairs` excludes smoke pairs. `lerobot_checks` lists checks performed where the fields are present in the candidate. A missing baseline ID that could belong to an anonymous row in the same task retains its blocking `missing_case` code with `identity_unverified: true`. The summary reports it as unverified and `coverage.missing` stays null.
+JSON `scope` records the plan, baseline, identity columns, binary outcome, applicable rules and limits. `outcome_pairs` excludes smoke pairs. The audit also skips outcomes when recorded labels change or only one side has a label. Losing a usable baseline label blocks with `scenario_label_lost`. The scenario plan filename appears in `scope.scenario_plan`. `lerobot_checks` lists checks performed where the fields are present in the candidate. A missing baseline ID that could belong to an anonymous row in the same task retains its blocking `missing_case` code with `identity_unverified: true`. The summary reports it as unverified and `coverage.missing` stays null.
 
 See [case coverage and duplicate locations](tables.md#what-the-audit-can-establish) for the JSON `coverage` counts. An invalid candidate with repeated IDs can still report other coverage findings.
 
@@ -175,7 +209,7 @@ def test_robot_evidence():
 In a read-only job with Python 3.11+ after checkout, keep the reviewed schedule separate from the current output. The Action uses the CLI exit codes and writes a job summary.
 
 ```yaml
-- uses: remote-controlled-man/roborundiff@v0.8.0
+- uses: remote-controlled-man/roborundiff@v0.9.0
   with:
     mode: audit
     run: episodes.csv

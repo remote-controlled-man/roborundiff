@@ -24,7 +24,7 @@
 在 Python 3.11+ 虚拟环境中安装。审计在本地读取已有结果，无需重跑模型、启动模拟器或上传文件。
 
 ```bash
-python -m pip install roborundiff==0.8.0
+python -m pip install roborundiff==0.9.0
 ```
 
 ### 用自己的文件
@@ -112,6 +112,19 @@ roborundiff audit episodes.csv --plan starts.csv --id task,init --success won --
 
 [十个项目的检查对照](docs/challenge/checks.md) · [字段映射与分组规则](docs/tables.md) · [12 个项目的实测结果](docs/validation-0.7.md)
 
+### 两次评测的起点对齐了吗？
+
+并行评测时，同一个序号可能对应不同起点。如果每个任务和起点的组合只出现一次，就用这两列配对。严格复现时，可以要求基线每一局都有相同的起点标签，且实际比较了结果。
+
+```sh
+roborundiff audit current.jsonl --baseline previous.jsonl \
+  --id task_idx,init_idx --scenario task_idx,init_idx --min-pair-coverage 100
+```
+
+**起点标签丢了怎么办？** 用 `audit` 对比两份 LeRobot 记录时，若同一局在基线有 `metrics.init_state_id`，候选却丢了这个字段，即使其余 37/38 局达到 95% 门槛，CI 仍会阻断。工具跳过这一局的成绩比较。两边都没有标签时，仅凭局号和种子无法确认起点。
+
+[看 8 局样例报告](docs/scenarios.md#why-eight-pairs-can-give-0-coverage) · [核对评测条件](docs/audit.md#compare-runs-under-the-same-protocol) · [复现两局错位](docs/scenarios.md#when-slots-move)
+
 ## 检查一次 PR
 
 **成功率从 100% 降到 25%，这次 PR 该拦吗？** 在 [Meta-World 的回归测试](docs/validation-0.6.md)里，旧版只统计了最快环境完成的 3 局，恰好全赢。修复后统计了全部 12 局。仅对照父版本，工具会把补回的 9 局判为多跑。
@@ -185,7 +198,7 @@ python -m pytest -q tests/robot.rrd.json
 - uses: actions/setup-python@v7
   with:
     python-version: '3.12'
-- uses: remote-controlled-man/roborundiff@v0.8.0
+- uses: remote-controlled-man/roborundiff@v0.9.0
 ```
 
 离线回放会重新读取已有产物。要测到**刚改的导出逻辑**，请[在测试中生成临时文件并调用 `assert_replay`](docs/workflows.md#offline-replay)，或在 Action 前生成当前产物。要判断新策略的实际表现，先运行评测，再[对比两次结果](#接入自己的评测)。

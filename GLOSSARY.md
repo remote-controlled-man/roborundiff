@@ -51,3 +51,12 @@ The fraction of expected identities observed at least once. Repeating an identit
 
 **Inherited finding**
 An issue already present in the supplied parent for the same case and evidence field. An audit reports it separately from a newly introduced failure.
+
+**Scenario label**
+The recorded attributes used to distinguish starting scenarios within an evaluation group. Multiple trials may deliberately share a label. A reset seed alone cannot establish the physical start.
+
+**Scenario overlap**
+The number of distinct labels present in both runs for the same comparison scope. Even complete overlap does not guarantee that each trial used the same start as its counterpart.
+
+**Pair coverage**
+The fraction of recorded baseline trials with a unique matching trial, a compared outcome and matching recorded scenario labels on both sides. Missing labels leave the starting scenario unverified.

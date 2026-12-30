@@ -16,9 +16,14 @@ def _unique(pairs):
     return row
 
 
-def _records(path):
+_HEADER = object()
+
+
+def _records(path, *, header_config=False):
     with path.open(encoding="utf-8-sig", newline="") as stream:
         if path.suffix == ".jsonl":
+            if header_config:
+                raise ValueError("@ paths require a CSV header")
             for n, line in enumerate(stream, 1):
                 if line.strip():
                     try:
@@ -26,7 +31,15 @@ def _records(path):
                     except ValueError as e:
                         raise ValueError(f"{path.name}:{n}: {e}") from e
         elif path.suffix == ".csv":
+            config = None
             for offset, line in enumerate(stream):
+                if header_config and line.startswith("#") and line[1:].lstrip().startswith("{"):
+                    if config is not None:
+                        raise ValueError(f"{path.name}: ambiguous JSON header")
+                    try:
+                        config = json.loads(line[1:], object_pairs_hook=_unique)
+                    except ValueError as e:
+                        raise ValueError(f"{path.name}:{offset + 1}: {e}") from e
                 if line.strip() and not line.startswith("#"):
                     break
             else:
@@ -40,7 +53,10 @@ def _records(path):
                     if not row:
                         continue
                     source = f"{path.name}:{offset + reader.line_num}"
-                    yield source, dict(zip(header, row, strict=True))
+                    data = dict(zip(header, row, strict=True))
+                    if header_config:
+                        data[_HEADER] = config
+                    yield source, data
             except (csv.Error, ValueError) as e:
                 raise ValueError(f"{path.name}:{offset + reader.line_num}: {e}") from e
         else:
@@ -57,7 +73,7 @@ def _verdict(value):
             raise ValueError("expected true/false or 1/0")
 
 
-def _value(row, name):
+def column_value(row, name):
     value = row[name]
     if type(value) not in (str, int) or not str(value).strip():
         raise ValueError(f"expected a nonempty string or integer in {name}")
@@ -99,25 +115,26 @@ def table_paths(run):
     return files
 
 
-def _read_table(run):
+def read_table(run, *, header_config=False):
     for path in table_paths(run):
         seen = False
-        for record in _records(path):
+        for record in _records(path, header_config=header_config):
             seen = True
             yield record
         if not seen:
             raise ValueError(f"{path.name}: no rows")
 
 
-def _identified(run, columns):
+def _identified(run, columns, protocol=None):
     groups = columns.get("group_by", [])
     ids = [name for name in columns["id"] if name not in groups]
-    for source, raw in _read_table(run):
+    config = any(f.startswith("@") for f in protocol or ())
+    for source, raw in read_table(run, header_config=config):
         try:
-            group = [_value(raw, name) for name in groups]
+            group = [column_value(raw, name) for name in groups]
             if group:
                 raw[SCOPE] = tuple(group)
-            values = group + [_value(raw, name) for name in ids]
+            values = group + [column_value(raw, name) for name in ids]
             key = values[0] if len(values) == 1 else json.dumps(values, separators=(",", ":"))
             yield source, raw, key
         except (KeyError, TypeError, ValueError) as e:
@@ -134,12 +151,28 @@ def table_ids(path, columns):
     return list(seen)
 
 
-def table_rows(run, columns):
-    for source, raw, key in _identified(run, columns):
+def _condition(raw, field):
+    header = field.startswith("@")
+    if not header and field in raw:
+        if "." in field and field.split(".", 1)[0] in raw:
+            raise ValueError(f"ambiguous protocol field {field!r}")
+        return raw[field]
+    value = raw.get(_HEADER) if header else raw
+    for name in field.removeprefix("@").split("."):
+        if not name or not isinstance(value, dict) or name not in value:
+            raise ValueError(f"missing protocol field {field!r}")
+        value = value[name]
+    return value
+
+
+def table_rows(run, columns, protocol=None):
+    for source, raw, key in _identified(run, columns, protocol):
         try:
             ok = _outcome(raw, columns.get("success", "success"))
             claim = raw.get("claim")
             row = {"case_id": key, "success": ok, "claim": None if claim == "" else claim}
+            if protocol:
+                row["conditions"] = {field: _condition(raw, field) for field in protocol}
             yield _canonical(row, source), raw
         except (KeyError, TypeError, ValueError) as e:
             raise ValueError(f"{source}: {e}") from e

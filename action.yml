@@ -25,6 +25,24 @@ inputs:
   group-by:
     description: Audit only. Comma-separated experiment columns for id
     default: ''
+  protocol:
+    description: Audit only. Require the same values for these comma-separated protocol fields
+    required: false
+  baseline-meta:
+    description: Audit only. Separate RoboTwin metadata directory for the baseline
+    required: false
+  scenario:
+    description: Audit only. Comma-separated scenario columns within each group
+    default: ''
+  scenario-plan:
+    description: Audit only. Independent CSV or JSONL with one scenario per intended trial
+    default: ''
+  min-pair-coverage:
+    description: Audit only. Minimum percent (1–100) of baseline trials compared with matching scenario labels
+    default: ''
+  repeats:
+    description: Audit only. Require this many trials per observed scenario
+    default: ''
   seed:
     description: Audit only. Actual OpenPI client seed
     default: ''
@@ -66,6 +84,12 @@ runs:
         RRD_ID: ${{ inputs.id }}
         RRD_SUCCESS: ${{ inputs.success }}
         RRD_GROUP_BY: ${{ inputs.group-by }}
+        RRD_PROTOCOL: ${{ inputs.protocol }}
+        RRD_BASELINE_META: ${{ inputs.baseline-meta }}
+        RRD_SCENARIO: ${{ inputs.scenario }}
+        RRD_SCENARIO_PLAN: ${{ inputs.scenario-plan }}
+        RRD_MIN_PAIR_COVERAGE: ${{ inputs.min-pair-coverage }}
+        RRD_REPEATS: ${{ inputs.repeats }}
         RRD_SEED: ${{ inputs.seed }}
         RRD_PLAN: ${{ inputs.plan }}
         RRD_MODE: ${{ inputs.mode }}

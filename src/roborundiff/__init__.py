@@ -26,9 +26,15 @@ def assert_audit(
     task=None,
     model=None,
     meta=None,
+    baseline_meta=None,
     format=None,
     seed=None,
     columns=None,
+    scenario=None,
+    repeats=None,
+    scenario_plan=None,
+    min_pair_coverage=None,
+    protocol=None,
 ):
     """Fail on invalid evidence or blocking findings. Return the full audit for inspection."""
     __tracebackhide__ = True
@@ -40,9 +46,15 @@ def assert_audit(
             task=task,
             model=model,
             meta=meta,
+            baseline_meta=baseline_meta,
             format=format,
             seed=seed,
             columns=columns,
+            scenario=scenario,
+            repeats=repeats,
+            scenario_plan=scenario_plan,
+            min_pair_coverage=min_pair_coverage,
+            protocol=protocol,
         )
     except (ValueError, OSError) as error:
         raise AssertionError(f"Invalid audit: {error}") from error

@@ -10,6 +10,7 @@ from .native import RAW, SCOPE, UNPAIRED, LeRobotChecks
 from .plan import artifact_issues, identity_columns, is_id_table, load_plan, validate_input
 from .read import _canonical, read_run
 from .report import _code
+from .scenarios import Scenarios, scenario_lines
 from .table import table_paths, table_rows
 
 
@@ -34,7 +35,20 @@ def _has_field(ep, raw, field, *, mapped=False):
     return value is not None and (not isinstance(value, float) or math.isfinite(value))
 
 
-def _collect(run, rules, model, task, meta, format, seed, *, duplicates=None, on_lerobot=None):
+def _collect(
+    run,
+    rules,
+    starts,
+    model,
+    task,
+    meta,
+    format,
+    seed,
+    protocol,
+    *,
+    duplicates=None,
+    on_lerobot=None,
+):
     if isinstance(run, dict) and (
         format != "robomimic" or rules.keys() & {"files", "npz", "directories"}
     ):
@@ -48,7 +62,7 @@ def _collect(run, rules, model, task, meta, format, seed, *, duplicates=None, on
 
     def evidence():
         if "input" in rules:
-            yield from table_rows(run, rules["input"])
+            yield from table_rows(run, rules["input"], protocol)
         elif format is None:
             yield from read_run(
                 run, model, task=task, meta=meta, with_evidence=True, on_lerobot=on_lerobot
@@ -60,6 +74,12 @@ def _collect(run, rules, model, task, meta, format, seed, *, duplicates=None, on
     def episodes():
         nonlocal smoke
         for ep, raw in evidence():
+            for name in protocol or ():
+                if name not in ep.conditions or not str(ep.conditions[name]).strip():
+                    raise ValueError(f"{ep.source}: missing protocol field {name!r}")
+            starts.observe(ep, raw)
+            if RAW in raw and "episode_index" in raw[RAW]:
+                on_lerobot.checked.add("episode_index")
             if COLUMNS in raw:
                 columns, absent = raw[COLUMNS]
                 present.update(columns)
@@ -98,6 +118,22 @@ def _source_name(value):
     return "inline" if isinstance(value, dict) else Path(value).name or str(value)
 
 
+def _receipt_scope(rows, meta, excluded):
+    details = [
+        {"case_id": key, "status": ep.receipt, "source": ep.source}
+        for key, ep in rows.items()
+        if ep.receipt and key not in excluded
+    ]
+    counts = Counter(d["status"] for d in details)
+    return {
+        "meta": _source_name(meta),
+        "outside_assess": len(rows) - len(excluded) - len(details),
+        "ambiguous_ids": len(excluded),
+        **{state: counts[state] for state in ("confirmed", "recovered", "inline", "missing")},
+        "details": details,
+    }
+
+
 def audit(
     run,
     *,
@@ -106,10 +142,21 @@ def audit(
     task=None,
     model=None,
     meta=None,
+    baseline_meta=None,
     format=None,
     seed=None,
     columns=None,
+    scenario=None,
+    repeats=None,
+    scenario_plan=None,
+    min_pair_coverage=None,
+    protocol=None,
 ):
+    if min_pair_coverage is not None:
+        if baseline is None:
+            raise ValueError("--min-pair-coverage requires --baseline")
+        if type(min_pair_coverage) is not int or not 1 <= min_pair_coverage <= 100:
+            raise ValueError("--min-pair-coverage requires an integer percentage from 1 to 100")
     rules = load_plan(plan, columns=columns)
     if columns is not None:
         validate_input(columns)
@@ -126,23 +173,48 @@ def audit(
         raise ValueError("--seed requires --format openpi")
     if format is not None and any(x is not None for x in selectors):
         raise ValueError("explicit format cannot be combined with model, task or meta")
-    if is_id_table(plan):
+    if scenario_plan is not None and (
+        scenario is None or not is_id_table(scenario_plan) or not Path(scenario_plan).is_file()
+    ):
+        raise ValueError("--scenario-plan requires --scenario and a CSV or JSONL file")
+    for table in (plan, scenario_plan):
+        if not is_id_table(table):
+            continue
         for candidate in (run, baseline):
             if isinstance(candidate, (str, Path)) and any(
-                path.samefile(plan) for path in table_paths(candidate)
+                path.samefile(table) for path in table_paths(candidate)
             ):
                 raise ValueError("keep the identity plan separate from result files")
-    selectors += (format, seed)
+    if protocol is not None:
+        if baseline is None:
+            raise ValueError("--protocol requires --baseline")
+        if (
+            not isinstance(protocol, list)
+            or not protocol
+            or any(not isinstance(f, str) or not f.strip() for f in protocol)
+            or len(set(protocol)) != len(protocol)
+        ):
+            raise ValueError("expected distinct nonempty protocol fields")
+        if rules.get("input", {}).get("success", "success") in protocol:
+            raise ValueError("protocol fields cannot include the outcome")
+    if baseline_meta is not None and (baseline is None or not selectors[0]):
+        raise ValueError("--baseline-meta requires --baseline and a RoboTwin model")
+    if baseline_meta is None:
+        baseline_meta = meta
+    selectors += (format, seed, protocol)
+    prior_selectors = (*selectors[:2], baseline_meta, format, seed, protocol)
+    starts = Scenarios(scenario, rules.get("input"))
+    prior_starts = Scenarios(scenario, rules.get("input"))
     current = LeRobotChecks(run)
     prior = LeRobotChecks(baseline)
     duplicates = []
     rows, issues, unpaired, scopes, missing_counts, present = _collect(
-        run, rules, *selectors, duplicates=duplicates, on_lerobot=current
+        run, rules, starts, *selectors, duplicates=duplicates, on_lerobot=current
     )
     parent, previous, prior_unpaired, prior_scopes, prior_counts, _ = (
         ({}, {}, {}, {}, Counter(), set())
         if baseline is None
-        else _collect(baseline, rules, *selectors, on_lerobot=prior)
+        else _collect(baseline, rules, prior_starts, *prior_selectors, on_lerobot=prior)
     )
     findings = []
     repaired = []
@@ -162,6 +234,12 @@ def audit(
             }
         )
 
+    ambiguous = {key for key, _, _ in duplicates}
+    paired = (parent.keys() & rows.keys()) - ambiguous
+    prior_labels = prior_starts if baseline is not None else None
+    scenarios = starts.report(prior_labels, paired)
+    if repeats is not None or scenario_plan is not None:
+        starts.require_counts(repeats, scenario_plan, scenarios, add, prior_labels, repaired)
     for (name, field), mismatch in current.rates.items():
         old = prior.rates.get((name, field))
         if mismatch:
@@ -171,7 +249,6 @@ def audit(
         elif old:
             repaired.append((old["code"], name, field))
 
-    ambiguous = {key for key, _, _ in duplicates}
     for key, first, source in duplicates:
         add("duplicate_case", key, source=source)
         findings[-1]["first_source"] = first
@@ -228,14 +305,22 @@ def audit(
         for group, count in sorted(slots.items()):
             if count > 0:
                 add("coverage_loss", group, str(count))
+    changes = {key: changed_conditions(parent[key], rows[key]) for key in paired}
+    required = set(protocol or ())
+    incompatible_ids = {key for key, fields in changes.items() if required.intersection(fields)}
     for identity, source in sorted(issues.items()):
         code, key, field = identity
-        known = identity in previous and missing_counts[identity] <= prior_counts[identity]
+        known = (
+            key not in incompatible_ids
+            and identity in previous
+            and missing_counts[identity] <= prior_counts[identity]
+        )
         if code in {"unseeded", "missing_per_episode", "smoke_only"}:
             add(code, key, field, "warn", source, known)
         elif (
             code == "conflict"
             and key in parent
+            and key not in incompatible_ids
             and not parent[key].success
             and not parent[key].has_claim
         ):
@@ -244,26 +329,78 @@ def audit(
             add(code, key, field, "warn" if known else "block", source, known)
         if identity in missing_counts:
             findings[-1]["affected"] = missing_counts[identity]
-    paired = (parent.keys() & rows.keys()) - ambiguous
-    outcome_pairs = 0
+    outcome_pairs = verified_pairs = 0
     for key in sorted(paired):
         a, b = parent[key], rows[key]
-        for field in changed_conditions(a, b):
-            add("condition_changed", key, field, "warn", b.source)
-        if a.smoke_limit is None and b.smoke_limit is None:
+        incompatible = key in incompatible_ids
+        for field in changes[key]:
+            if field in required:
+                add("protocol_changed", key, field, source=b.source)
+                findings[-1]["baseline_source"] = a.source
+            else:
+                add("condition_changed", key, field, "warn", b.source)
+        pair_issue = starts.pair_issue(prior_starts, key)
+        if pair_issue:
+            severity = "block" if pair_issue == "scenario_label_lost" else "warn"
+            add(pair_issue, key, severity=severity, source=b.source)
+            findings[-1].update(
+                baseline_scenario=prior_starts.label(key), candidate_scenario=starts.label(key)
+            )
+        elif not incompatible and a.smoke_limit is None and b.smoke_limit is None:
             outcome_pairs += 1
+            if key in starts.by_case:
+                verified_pairs += 1
             if a.success and not b.success:
                 add("regression", key, "success", source=b.source)
-        if a.has_claim and not b.has_claim and "claim" not in rules.get("require", []):
+        if (
+            not incompatible
+            and a.has_claim
+            and not b.has_claim
+            and "claim" not in rules.get("require", [])
+        ):
             add("claim_loss", key, "claim", source=b.source)
+    pair_coverage = None
+    if min_pair_coverage is not None:
+        baseline_trials = len(parent) + sum(prior_unpaired.values())
+        # Round the required count up without rounding the observed percentage.
+        required = (min_pair_coverage * baseline_trials + 99) // 100
+        met = verified_pairs >= required
+        pair_coverage = {
+            "verified": verified_pairs,
+            "baseline_trials": baseline_trials,
+            "minimum_percent": min_pair_coverage,
+            "required_pairs": required,
+            "met": met,
+        }
+        if not met:
+            add("low_pair_coverage", "", f"{verified_pairs}/{baseline_trials} qualifying pairs")
     if ("smoke_only", "", "") in previous and ("smoke_only", "", "") not in issues:
         add("smoke_baseline", "", "", "warn")
+    if baseline is not None and not outcome_pairs:
+        if protocol and not any(item["severity"] == "block" for item in findings):
+            add("no_comparable_pairs", "")
+        elif not findings:
+            add("no_comparable_pairs", "", severity="warn")
+    receipts = {}
+    if selectors[0]:
+        for side, records, directory, excluded in (
+            ("candidate", rows, meta, ambiguous),
+            ("baseline", parent, baseline_meta, set()),
+        ):
+            if not records:
+                continue
+            info = _receipt_scope(records, directory, excluded)
+            receipts[side] = info
+            pending = info["inline"] + info["missing"]
+            if pending and directory is not None:
+                add("incomplete_receipts", side, "assess", severity="warn", source=info["meta"])
+                findings[-1]["affected"] = pending
     findings.sort(key=lambda item: item["severity"])
     blocks = sum(f["severity"] == "block" for f in findings)
 
     def verified_resolution(identity):
         code, key, field = identity
-        if key in ambiguous:
+        if key in ambiguous or key in incompatible_ids:
             return False
         if code == "inconsistent_column":
             return key in rows and field in present
@@ -305,7 +442,9 @@ def audit(
         coverage["unexpected"] = sum(f["code"] == "unexpected_case" for f in findings)
     mapping = rules.get("input")
     scope = {
+        "run": _source_name(run),
         "plan": _source_name(plan),
+        "scenario_plan": _source_name(scenario_plan),
         "plan_rows": is_id_table(plan),
         "baseline": _source_name(baseline),
         "identity_columns": identity_columns(mapping) if mapping else [],
@@ -315,7 +454,24 @@ def audit(
         "artifacts": [name for name in ("files", "directories", "npz") if name in rules],
         "limitations": [],
     }
+    if protocol:
+        scope["protocol_fields"] = protocol
+        scope["protocol_skipped"] = len(incompatible_ids)
     limits = scope["limitations"]
+    for side, info in receipts.items():
+        if info["missing"] or info["inline"]:
+            limits.append(
+                f"{side.capitalize()} · {info['inline']} inline only, {info['missing']} unverified. Cross-file confirmation incomplete."
+            )
+    if receipts:
+        scope["receipts"] = receipts
+        limits.append(
+            "Receipt checks cover final assess calls on unique trials only. Matching records cannot establish independent provenance or physical success."
+        )
+    if baseline is not None and not protocol:
+        limits.append(
+            "No protocol fields required to match. Trial IDs alone cannot establish comparable conditions."
+        )
     if baseline is not None and "cases" not in rules:
         limits.append("Baseline comparison cannot detect shared omissions.")
     if baseline is not None and new_groups:
@@ -345,10 +501,38 @@ def audit(
             "Not verified · horizon, episode length, termination "
             "reason and post-terminal reward or success."
         )
+    if scenarios.get("unverified_pairs"):
+        if pair_coverage is not None:
+            limits.append("Unverified start labels do not count toward pair coverage.")
+        if pair_coverage is not None and mapping and scenario is None:
+            limits.append("Use --scenario to select the columns that record each start.")
+        if current.files:
+            if prior.files and not starts.counts and not prior_starts.counts:
+                limits.append("Neither file provides usable start labels.")
+            limits.append(
+                "LeRobot needs per-episode metrics.init_state_id to compare start labels. "
+                "Episode IDs and seeds alone cannot establish equivalent starts."
+            )
+    if baseline is not None and not outcome_pairs:
+        message = "No outcomes compared. This audit cannot rule out regressions."
+        if mapping:
+            message += " Use --id for a stable, unique trial key across runs."
+        limits.append(message)
+    elif outcome_pairs and scenarios["mismatched_pairs"]:
+        message = "Skipped outcomes can hide regressions."
+        if mapping:
+            message += " If slots move, use --id with a stable, unique trial key."
+        limits.append(message)
+    if scenarios["unique"] is not None:
+        limits.append(
+            "Scenario labels describe recorded trials. They do not verify physical starts."
+        )
     if mapping:
         limits.append("Continuous scores and rankings are not compared.")
     result = {
         "scope": scope,
+        "scenarios": scenarios,
+        "pair_coverage": pair_coverage,
         "status": "block" if blocks else "warn" if findings else "pass",
         "episodes": total,
         "coverage": coverage,
@@ -396,13 +580,43 @@ def audit(
     return result
 
 
+def _percent(count, total):
+    # Truncate so a failing fraction never rounds up to the minimum.
+    whole, fraction = divmod(count * 10000 // total, 100)
+    return f"{whole}.{fraction:02d}".rstrip("0").rstrip(".")
+
+
+def _pair_lines(result):
+    check = result["pair_coverage"]
+    pairs = result["paired"]
+    different = result["scenarios"]["mismatched_pairs"]
+    unknown = result["scenarios"]["unverified_pairs"]
+    same = result["scenarios"]["matching_pairs"]
+    total = check["baseline_trials"]
+    counted = check["verified"]
+    yield f"Candidate pairs · {pairs}/{total} baseline trials"
+    match = f"{same}/{pairs} matching labels ({_percent(same, pairs)}%)" if pairs else "0"
+    suffix = f"/{pairs} candidate pairs" if pairs else ""
+    yield f"Matching start labels · {match}"
+    yield f"Changed start labels · {different}{suffix}"
+    yield f"Unverified start labels · {unknown}{suffix}"
+    if excluded := same - counted:
+        noun = "pair" if excluded == 1 else "pairs"
+        yield f"{excluded} matching {noun} excluded from outcome comparison"
+    yield (
+        f"Pair coverage · {_percent(counted, total)}% · minimum {check['minimum_percent']}% "
+        f"({check['required_pairs']} required)"
+    )
+    yield f"Counted · {counted}/{total} baseline trials with compared outcomes and matching scenario labels"
+
+
 def summary(result, markdown=False):
     def count(name, noun):
         n = result[name]
         return f"{n} {noun}" + ("" if n == 1 else "s")
 
     title = f"RoboRunDiff audit · {result['status'].upper()} · " + count("episodes", "episode")
-    if result["paired"] is not None:
+    if result["paired"] is not None and result["pair_coverage"] is None:
         title += f" · {result['paired']} paired"
     lines = [
         ("### " if markdown else "") + title,
@@ -418,6 +632,8 @@ def summary(result, markdown=False):
         f"{coverage['recorded']} recorded · {coverage['unique']} unique · "
         f"{coverage['duplicates']} duplicates"
     )
+    if result["scenarios"]["unique"] is not None:
+        lines[-1] = "Trial identities · " + lines[-1]
     if coverage["reference"]:
         missing = coverage["missing"]
         gap = (
@@ -428,11 +644,20 @@ def summary(result, markdown=False):
             f"identities · {gap} · {coverage['unexpected']} unexpected"
         )
     else:
-        lines.append("Coverage unknown. Supply expected identities or a fully identified baseline.")
+        if "plan" in result["scenarios"]:
+            lines.append("Trial identity coverage unknown. Scenario plan checked separately.")
+        else:
+            lines.append(
+                "Coverage unknown. Supply expected identities or a fully identified baseline."
+            )
+    lines.extend(scenario_lines(result["scenarios"], show_pairs=result["pair_coverage"] is None))
     scope = result["scope"]
+    lines.append("Run · " + _code(scope["run"]))
     if scope["plan"]:
         suffix = " by row" if scope["plan_rows"] else ""
         lines.append("Plan · " + _code(scope["plan"]) + suffix)
+    if scope["scenario_plan"]:
+        lines.append("Scenario plan file · " + _code(scope["scenario_plan"]))
     if scope["identity_columns"]:
         lines.append(
             "Identity · "
@@ -442,14 +667,42 @@ def summary(result, markdown=False):
         )
     if "lerobot_checks" in scope:
         if result["successes"] is not None:
-            lines.append("LeRobot · episode_ix, seed and success")
+            index = (
+                "episode_ix or episode_index"
+                if "episode_index" in scope["lerobot_checks"]
+                else "episode_ix"
+            )
+            lines.append(f"LeRobot · {index}, seed and success")
             lines.append(f"Overall · {result['successes']}/{result['episodes']} succeeded")
         if scope["lerobot_checks"]:
             lines.append("Checked where present · " + ", ".join(scope["lerobot_checks"]))
+    for side, info in scope.get("receipts", {}).items():
+        lines.append(
+            f"{side.capitalize()} assess receipts · {info['confirmed']} confirmed, "
+            f"{info['recovered']} recovered, {info['inline']} inline only, {info['missing']} unverified · "
+            f"{info['outside_assess']} outside assess, {info['ambiguous_ids']} ambiguous IDs · "
+            + ("metadata " + _code(info["meta"]) if info["meta"] else "no metadata requested")
+        )
+        evidence = [r for r in info["details"] if r["status"] in ("missing", "recovered")]
+        for item in evidence[:5]:
+            lines.append(item["status"].capitalize() + " · " + _code(item["source"]))
+        if len(evidence) > 5:
+            lines.append("See --json for remaining receipt locations.")
+    if "protocol_fields" in scope:
+        lines.append(
+            "Required protocol · "
+            + _code(", ".join(scope["protocol_fields"]))
+            + f" · {scope['protocol_skipped']} incompatible pairs skipped"
+        )
     if scope["baseline"]:
         lines.append(
             f"Outcome comparison · {scope['outcome_pairs']} pairs vs " + _code(scope["baseline"])
         )
+    if result["pair_coverage"] is not None:
+        if markdown:
+            lines.extend(["", *("- " + line for line in _pair_lines(result)), ""])
+        else:
+            lines.extend(_pair_lines(result))
     if scope["required_fields"]:
         lines.append("Required fields · " + _code(", ".join(scope["required_fields"])))
     if scope["artifacts"]:
@@ -476,6 +729,19 @@ def summary(result, markdown=False):
         lines.append(" · ".join(f"{n} {code}" for code, n in counts.items()))
     for item in result["findings"][:20]:
         detail = " · ".join(_code(item[k]) for k in ("case_id", "field", "source") if item[k])
+        if item["code"] == "low_pair_coverage":
+            detail = "Too few baseline trials met the comparison requirements."
+        if "baseline_source" in item:
+            detail += " · baseline " + _code(item["baseline_source"]) + " · outcome skipped"
+        if "baseline_scenario" in item:
+            before, after = item["baseline_scenario"], item["candidate_scenario"]
+            if after is None:
+                detail += f" · baseline label {_code(before)}, candidate has no usable start label"
+            elif before is None:
+                detail += f" · baseline has no usable start label, candidate label {_code(after)}"
+            else:
+                detail += f" · start label changed from {_code(before)} to {_code(after)}"
+            detail += " · outcome skipped"
         if "first_source" in item:
             detail += " · first at " + _code(item["first_source"])
         if "unverified_ids" in item:
