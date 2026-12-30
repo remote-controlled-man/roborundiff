@@ -1,6 +1,6 @@
 # Check robot evaluations after a code change
 
-Run the project's own evaluator first. Keep one reviewed reference outside the working directory. Compare a fresh candidate against it each time the policy, prompt, controller, reset logic or evaluator changes. A useful first suite includes a stable success, a known failure and a previously fixed case. Choose a size your team will actually rerun.
+Run the project's own evaluator first. Keep one reviewed reference outside the working directory. Decide [when a failed trial should block the change](audit.md#choose-what-blocks-a-pull-request) before comparing results. A useful first suite includes a stable success, a known failure and a previously fixed case. Choose a size your team will actually rerun.
 
 | Evaluation | Keep | Integration | Evidence here |
 | --- | --- | --- | --- |
@@ -13,7 +13,14 @@ See [direct inputs and paired reports](native-audit.md) for ManiSkill, robomimic
 
 ## PR evidence audit
 
-To check a changing run, [audit the planned cases and required evidence](audit.md). Use `roborundiff audit runs/current --baseline runs/base --plan roborundiff.toml`. Keep exact replay for reviewed fixtures. A plan is opt-in and does not change `check` or `replay`.
+Start with a [reviewed schedule](audit.md#start-with-the-evaluation-schedule). Choose the command that fits your job.
+
+| CI requirement | Command |
+| --- | --- |
+| Check planned trials and required evidence. Allow outcomes to vary. | `roborundiff audit runs/current --plan roborundiff.toml` |
+| Also block a success turning into a failure on a comparable trial. | `roborundiff audit runs/current --plan roborundiff.toml --baseline runs/base` |
+
+The baseline alone cannot reveal shared omissions. For [pytest and the Action](audit.md#pytest-and-github-actions), omit the baseline for integrity only. Keep exact replay for reviewed fixtures.
 
 ## Offline replay
 

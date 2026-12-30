@@ -41,6 +41,8 @@ Choose one row. Replace the path and example fields with yours. [No file yet? Ru
 
 If LeRobot asks for `--task`, use the actual task even for one file. For OpenPI use the seed from the launch command. For tables choose columns that identify a trial, including a replicate ID for intended repeats. Omit `--success` if the verdict column is `success`. [Other formats](#check-your-own-runs)
 
+**Adding a CI check?** [Decide when a failed trial should block the PR](#audit-csv-and-jsonl). The same run can be complete and still have a regression.
+
 On the [public PushT export](https://huggingface.co/lerobot/vqbet_pusht/resolve/7ce0176df21f24097fec4f1d3ffbb95573eaffc3/eval_info.json), the single-task command reports these details
 
 ```text
@@ -85,18 +87,28 @@ On a remote machine, copy `roborundiff-report/` and open `index.html` locally. F
 
 ## Audit CSV and JSONL
 
-**How could 512 episodes miss 116 planned starts?** A [replay of a historical RLinf scheduler](docs/rlinf-coverage.md) covered 384 of 500 starts and counted 128 repeats. RLinf has fixed the bug. [Recount every trial with standard Python](docs/rlinf-coverage.md#recount-offline).
+Both policies won one trial out of two, but they won different trials. Should CI pass?
 
-Point the CLI at the file your evaluator already writes. Here `task` and `init` identify a trial, and `won` is a boolean or 0/1 verdict.
+| What should CI check? | Flags | Result here |
+| --- | --- | --- |
+| **Evaluation integrity only.** Different policies may win different trials. | `--plan` | Pass. Both planned trials have valid results. |
+| **Integrity and performance regressions.** Every previous win must hold. | `--plan` and `--baseline` | Block. One trial went from success to failure. |
+
+Export `starts.csv` from the scheduler with one `task,init` pair per trial. Both result files have those columns and a `won` column (0 or 1). Pick one command.
 
 ```sh
+# Check evaluation integrity only
 roborundiff audit episodes.csv --plan starts.csv --id task,init --success won
-roborundiff audit current.jsonl --baseline previous.jsonl --group-by model --id task,init
+
+# Also block per-trial regressions
+roborundiff audit episodes.csv --plan starts.csv --id task,init --success won --baseline previous.csv
 ```
 
-The first command reads `starts.csv` from the scheduler. Each row supplies one `task,init` pair without a score. An [independent list](docs/audit.md#use-an-existing-list-of-trials) catches a trial even if it went missing in both runs. A JSONL list works too.
+An independent plan catches a trial missing from both runs. Include a replicate ID in `--id` for intentional repeats. Use a comparable baseline. One success turning into a failure can block CI even when the overall rate improves. Estimating policy quality takes repeated evaluations.
 
-The second command compares against a baseline using the default `success` column. The report lists new models separately because they have no prior outcomes to compare. Include a replicate ID for intentional repeats.
+[Run the two-trial example](docs/audit.md#choose-what-blocks-a-pull-request) · [Choose the same check in pytest and GitHub Actions](docs/audit.md#pytest-and-github-actions)
+
+**How could 512 episodes miss 116 planned starts?** A [replay of a historical RLinf scheduler](docs/rlinf-coverage.md) covered 384 of 500 starts and counted 128 repeats. RLinf has fixed the bug. [Recount every trial with standard Python](docs/rlinf-coverage.md#recount-offline).
 
 [When project checks catch more](docs/challenge/checks.md) · [Column mapping and group rules](docs/tables.md) · [Results across 12 projects](docs/validation-0.7.md)
 

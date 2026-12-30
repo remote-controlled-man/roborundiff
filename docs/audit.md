@@ -2,7 +2,37 @@
 
 Use `audit` when the output may change and you need to know **which evidence disappeared**. Use `replay` when every recorded fact in a small fixture should stay the same. Both run locally with Python 3.11+.
 
-For existing [CSV or JSONL columns](tables.md), use `--id` with `audit` or `plan`. Add `--group-by` only when a new experiment group should be allowed.
+## Choose what blocks a pull request
+
+**Would you accept a complete run if a different trial failed?** If yes, start with the plan alone. If every previous win must hold, add a baseline from the same evaluation protocol. Both examples work with 0.8.0.
+
+Try this in an empty directory. The schedule lists two starts. Each policy succeeds once.
+
+```sh
+printf 'task,init\ndrawer,0\ncup,1\n' > starts.csv
+printf 'task,init,won\ndrawer,0,1\ncup,1,0\n' > previous.csv
+printf 'task,init,won\ndrawer,0,0\ncup,1,1\n' > episodes.csv
+```
+
+**1. Check evaluation integrity only.** Use this for policy comparisons where outcomes can vary.
+
+```sh
+roborundiff audit episodes.csv --plan starts.csv --id task,init --success won
+```
+
+Expect `PASS` (exit 0). Both trials have a valid result. Dropping the cup trial would block even if both runs omitted it. A duplicate ID makes the input invalid. The audit still checks supported evidence such as explicit claims. A pass here says nothing about whether performance changed.
+
+**2. Also block per-trial performance regressions.** Use this when a previous success becoming a failure should stop the PR.
+
+```sh
+roborundiff audit episodes.csv --plan starts.csv --id task,init --success won --baseline previous.csv
+```
+
+Expect `BLOCK` (exit 1) with `regression` for drawer at start 0. Success on the cup trial cannot cancel it. Check how many outcomes were compared. If only the candidate ran a planned trial, it counts toward coverage but has no earlier outcome to compare. A single changed outcome cannot establish a drop in the policy's expected success rate.
+
+**No independent schedule yet?** A reviewed, complete CSV or JSONL result can supply IDs via `--plan previous.csv`. Its scores are ignored in that role. Both this shortcut and a baseline alone miss shared omissions. With just one result and no reference, `audit` can flag duplicate IDs but coverage stays unknown.
+
+For [CSV and JSONL](tables.md), include a stable replicate ID for intentional repeats. Use `--group-by` only when adding new experiment groups is allowed. [Use the same choice in pytest or GitHub Actions](#pytest-and-github-actions).
 
 ## Start with the evaluation schedule
 
@@ -20,7 +50,7 @@ For repeat use, freeze the same rows and mapping into a new reviewable TOML file
 
 ```sh
 roborundiff plan --from-ids starts.csv --id policy,start_pose_id --out planned.toml
-roborundiff audit results.csv --plan planned.toml --baseline previous.csv
+roborundiff audit results.csv --plan planned.toml
 ```
 
 Only identities are read from these lists. Add `--success won` if the **result** records outcomes under `won`. Results still require valid decisions. Use the same identity column names on both sides, including any group columns. Keep the list separate from both result directories. A copied result cannot prove what was planned. Use a matrix only for an intended Cartesian product. For nested protocols, first export the intended rows. In Python pass `plan="starts.csv", columns={"id": ["policy", "start_pose_id"]}` to `assert_audit`. The audit Action accepts the same plan path and `id` mapping.
@@ -31,10 +61,10 @@ Run your evaluator, review the expected scenario IDs and save them once. You can
 
 ```sh
 roborundiff plan runs/base --out roborundiff.toml
-roborundiff audit runs/current --plan roborundiff.toml --baseline runs/base
+roborundiff audit runs/current --plan roborundiff.toml
 ```
 
-`plan` refuses to overwrite a file. It records IDs and explicit `--task` or `--model` selectors. Pass `--meta` again if you need local RoboTwin receipts. A single anonymous LeRobot run needs `--task` unless its sidecar identifies the task. Use the same exporter, selectors and task on both sides.
+Add `--baseline runs/base` to the audit to compare outcomes as well. `plan` refuses to overwrite a file. It records IDs and explicit `--task` or `--model` selectors. Pass `--meta` again if you need local RoboTwin receipts. A single anonymous LeRobot run needs `--task` unless its sidecar identifies the task. Use the same exporter, selectors and task on both sides.
 
 - **With a case list**, missing or extra IDs block even if both outputs contain the same mistake. Never regenerate the list from the PR output.
 - **With a baseline**, the same rules run on both inputs. Without a case list, the parent supplies the expected IDs. Losing the same case on both sides is invisible in that mode. For partial LeRobot baselines, restored IDs can fill unknown slots within the same task.
@@ -125,25 +155,34 @@ A LeRobot `seed: null` or a validated boolean `successes` list without `per_epis
 
 ## pytest and GitHub Actions
 
-Install `python -m pip install 'roborundiff[pytest]'`. After your test generates current output, call the assertion directly. It returns the JSON-compatible result, raises `AssertionError` for blocking or invalid input and emits `UserWarning` for advisories. A pytest configuration that promotes warnings to errors also promotes these advisories.
+Generate fresh results before the check. The examples below use the [two-trial files](#choose-what-blocks-a-pull-request) and check integrity only. To block regressions too, restore a trusted `previous.csv` and uncomment the baseline line in your chosen integration.
+
+Install `python -m pip install 'roborundiff[pytest]'`. The assertion returns the JSON-compatible result, raises `AssertionError` for blocking or invalid input and emits `UserWarning` for advisories. A pytest configuration that promotes warnings to errors also promotes these advisories.
 
 ```python
 from roborundiff import assert_audit
 
 
 def test_robot_evidence():
-    assert_audit("runs/current", baseline="runs/base", plan="roborundiff.toml")
+    assert_audit(
+        "episodes.csv",
+        plan="starts.csv",
+        columns={"id": ["task", "init"], "success": "won"},
+        # baseline="previous.csv",
+    )
 ```
 
-In a read-only job with Python 3.11+ after checkout, restore the parent run from a trusted source. Generate current output in a fresh directory. Keep the plan under review. The Action uses the same exit codes and writes a job summary.
+In a read-only job with Python 3.11+ after checkout, keep the reviewed schedule separate from the current output. The Action uses the CLI exit codes and writes a job summary.
 
 ```yaml
 - uses: remote-controlled-man/roborundiff@v0.8.0
   with:
     mode: audit
-    run: runs/current
-    baseline: runs/base
-    plan: roborundiff.toml
+    run: episodes.csv
+    id: task,init
+    success: won
+    plan: starts.csv
+    # baseline: previous.csv
 ```
 
 ## What we tested

@@ -7,11 +7,21 @@ Check one robot evaluation or compare two runs offline. Find episodes that went 
 ```sh
 python -m pip install roborundiff
 roborundiff audit eval_info.json
-roborundiff audit episodes.csv --plan starts.csv --id task,init --success won
-roborundiff audit current.jsonl --baseline previous.jsonl --id task,init --group-by model
 ```
 
-For single-task LeRobot files, supply the actual task with `--task`. In the CSV example, each row of `starts.csv` specifies a planned `task,init` pair. Only the results need a `won` column. The JSONL example compares shared groups and expects a `success` column. [Read the 12-project replay](https://github.com/remote-controlled-man/roborundiff/blob/v0.8.0/docs/validation-0.7.md).
+**Check integrity only** when policy outcomes can vary. Export a schedule with one `task,init` pair per trial. The result file also needs a `won` column.
+
+```sh
+roborundiff audit episodes.csv --plan starts.csv --id task,init --success won
+```
+
+**Also block per-trial regressions** when each previous win must hold, even if the total score improves.
+
+```sh
+roborundiff audit episodes.csv --plan starts.csv --id task,init --success won --baseline previous.csv
+```
+
+An independent schedule catches a trial missing from both runs. Use a comparable baseline. For single-task LeRobot files, supply the actual task with `--task`. [Read the 12-project replay](https://github.com/remote-controlled-man/roborundiff/blob/v0.8.0/docs/validation-0.7.md).
 
 [Plan coverage before you run](https://github.com/remote-controlled-man/roborundiff/blob/v0.8.0/docs/native-audit.md) and see which cases a PR restored. Audit RobotUse sessions, OpenPI LIBERO logs, robomimic rollout statistics and ManiSkill recordings directly.
 

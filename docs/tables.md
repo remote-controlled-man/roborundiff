@@ -1,6 +1,6 @@
 # Audit robot evaluation CSV and JSONL files
 
-Run `audit` in the same job that wrote the episode files. It works offline with Python 3.11+ and the base package. Keep the evaluator's own tests and exit status.
+Run `audit` in the same job that wrote the episode files. It works offline with Python 3.11+ and the base package. Keep the evaluator's own tests and exit status. [Choose what should block CI](audit.md#choose-what-blocks-a-pull-request).
 
 ## Choose an identity
 
@@ -32,10 +32,20 @@ roborundiff audit episodes.csv --id model,task,init --success won --plan starts.
 
 Use [`plan --from-ids`](audit.md#use-an-existing-list-of-trials) to save the mapping and identities for future runs. A row list, like a TOML case list, covers all groups.
 
+### Check exact starts without comparing outcomes
+
+If a fixed slot must get a particular start within an episode, put all three columns in the same identity. Include the slot only when the protocol assigns it in advance.
+
+```sh
+roborundiff audit current.csv --id slot,episode,start --plan targets.csv
+```
+
+The result needs a `success` column. The plan needs only the three identity columns. Swapping two starts between slots breaks the plan even if the set of starts stays the same. A reviewed reference CSV works here, but only an independent schedule catches omissions shared with that reference. Check that you selected the intended run version separately. Two exports from different checkpoints can share every start.
+
 ## Strict suites and growing experiments
 
 ```sh
-# Require the exact same identities as before.
+# Require the same identities and block success-to-failure changes.
 roborundiff audit current.csv --baseline previous.csv --id model,task,init --success won
 
 # Permit a new model while continuing to check all previous models.

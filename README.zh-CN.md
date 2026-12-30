@@ -41,6 +41,8 @@ python -m pip install roborundiff==0.8.0
 
 LeRobot 提示需要 `--task` 时，即使只查一个文件，也要填实际任务名。OpenPI 的种子请从启动命令中核实。表格要选出能唯一标识一局的列，计划内重复请加重复编号。裁判结果列叫 `success` 时可省略 `--success`。[其他格式](#接入自己的评测)
 
+**准备接入 CI？** [只检查评测完整性，还是同时拦截性能回归？](#检查-csv-和-jsonl) 先看同一份结果在两种检查下为什么会有不同结论。
+
 用单任务命令检查[公开 PushT 文件](https://huggingface.co/lerobot/vqbet_pusht/resolve/7ce0176df21f24097fec4f1d3ffbb95573eaffc3/eval_info.json)，以下是报告节选
 
 ```text
@@ -85,18 +87,28 @@ roborundiff report --open
 
 ## 检查 CSV 和 JSONL
 
-**跑了 512 局，为什么还漏了 116 个起点？** 在 [RLinf 历史调度代码的离线重放](docs/rlinf-coverage.md)中，计划覆盖 500 个起点，实际只有 384 个不同起点，另有 128 条重复记录。上游已经修复。[只用 Python 标准库复核逐局记录](docs/rlinf-coverage.md#recount-offline)。
+假设新旧策略都成功了 1 局、失败了 1 局，但失败的任务换了。CI 应该通过吗？
 
-已有逐局文件时，指定能唯一标识一次试验的列。这里的 `won` 是裁判给出的布尔值或 0/1。
+| 你想检查什么 | 使用的参数 | 这次结果 |
+| --- | --- | --- |
+| **只检查评测完整性**。允许不同策略在同一场景有不同表现 | `--plan` | 两个计划内的任务都记录了有效结果，通过 |
+| **同时检查性能回归**。之前成功的场景必须继续成功 | `--plan` 加 `--baseline` | 一局从成功变成失败，阻断 |
+
+`starts.csv` 由调度器提前导出，每行一组 `task,init`。两份结果都有相同的身份列和一列 `won`（0 或 1）。根据目的选一条命令。
 
 ```sh
+# 只检查评测完整性
 roborundiff audit episodes.csv --plan starts.csv --id task,init --success won
-roborundiff audit current.jsonl --baseline previous.jsonl --group-by model --id task,init
+
+# 同时检查逐局性能回归
+roborundiff audit episodes.csv --plan starts.csv --id task,init --success won --baseline previous.csv
 ```
 
-第一条命令直接读取评测前导出的 `starts.csv`。每行是一对 `task,init`，无需成绩列。即使新旧结果都漏掉同一行，[独立清单](docs/audit.md#use-an-existing-list-of-trials)也能发现缺口。JSONL 同样适用。
+独立清单能发现两次都漏跑的试验。计划内重复请把重复编号加入 `--id`。基线应来自可比的评测。一次退步就能阻断，判断策略整体是否变差还需要重复评测。
 
-第二条命令只与基线比较，使用默认的 `success` 列。新增模型组没有可配对的旧结果，报告会单独列出。计划内的重复试验需要单独的重复编号。
+[复制两局示例](docs/audit.md#choose-what-blocks-a-pull-request) · [在 pytest 和 GitHub Actions 中切换](docs/audit.md#pytest-and-github-actions)
+
+**跑了 512 局，为什么还漏了 116 个起点？** 在 [RLinf 历史调度代码的离线重放](docs/rlinf-coverage.md)中，计划覆盖 500 个起点，实际只有 384 个不同起点，另有 128 条重复记录。上游已经修复。[只用 Python 标准库复核逐局记录](docs/rlinf-coverage.md#recount-offline)。
 
 [十个项目的检查对照](docs/challenge/checks.md) · [字段映射与分组规则](docs/tables.md) · [12 个项目的实测结果](docs/validation-0.7.md)
 
